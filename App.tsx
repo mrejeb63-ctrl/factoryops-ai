@@ -197,7 +197,7 @@ suppliers:{'Supplier':'Example Supplier Ltd','Supplier code':'SUP-001','Supplier
  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(instructions),'Instructions');
  XLSX.writeFile(wb,`FactoryOps_${mod}_Import_Template.xlsx`);
 }
- async function importExcel(file:File){if(!canWrite){setSyncMsg('Your workspace role is read-only. Contact an administrator for import access.');return;}const XLSX=await getXLSX();const buf=await file.arrayBuffer();const wb=XLSX.read(buf,{cellDates:false});
+ async function importExcel(file:File){if(!canWrite){setSyncMsg('Your workspace role is read-only. Contact an administrator for import access.');return;}const XLSX=await getXLSX();const buf=await file.arrayBuffer();const wb=XLSX.read(buf,{type:'array',cellDates:false});
  const headerHints=['dataareaid','salesitemid','salesitemsearchname','rootbomid','rootapproved','rootblocked','parentbomid','parentactive','parentapproved','parentblocked','itemid','name','searchname','bre_itemclassification','productgroupid','subproductgroupid','bre_exchangerate','bre_fullbomqty','bomlevel','scrapvar','bre_wrkctrid','bre_mes_regenerated','recid','productionline','axc_parentbomrecid','axc_sparealternative','axc_itempriority','position','linenum','itembomid','bomqty','todate','unitid','inventdimid','bom','part number','product group','product name','quantity','production line','module','price','currency'];
  const normalizeHeader=(value:any)=>String(value??'').trim().toLowerCase().replace(/[^a-z0-9]/g,'');
  const sheetMatrices:Record<string,any[][]>={};const sheetRanges:Record<string,string>={};const sheetDiagnostics:Record<string,string>={};
