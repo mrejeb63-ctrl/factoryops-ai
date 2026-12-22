@@ -210,7 +210,36 @@ suppliers:{'Supplier':'Example Supplier Ltd','Supplier code':'SUP-001','Supplier
  ['Production date','Validation date','Defect date','Verification date','Maintenance date','Last receipt date','Order date','Promised delivery date','Actual delivery date','Due date','Next due date','Planned maintenance date','Start date','Audit date','Next audit date','Certificate expiry date','Approval date','Contract start date','Contract end date','Confirmed delivery date','Revised delivery date','Continuity plan last review date','Next continuity review date','Development start date','Target completion date','Development next review date','Development last review date','Effectiveness verification date','Next milestone due date'].forEach(k=>{if(details[k]!==undefined&&details[k]!==null&&details[k]!=='')details[k]=normalizeExcelDate(details[k])});
  const title=String(d.title||d.Title||d.BOM||d['Action title']||d['Risk / Opportunity']||d['BOM / Part number']||details['Part number']||d.rootBOMId||d.salesitemid||d.itemid||d.Reference||'Imported row');const recordDate=normalizeExcelDate(d.record_date||d.Date||details['Production date']||details['Validation date']||new Date().toISOString().slice(0,10));
  return{id:uid(),module:mod==='dashboard'?'bom':mod,title,status:String(d.status||d.Status||((Number(d.rootApproved??d.parentApproved)===1||String(d['Approval status']||'').toLowerCase()==='approved')?'Approved':'New')),record_date:recordDate,value:Number(d.value||d.Value||0),notes:String(d.notes||d.Notes||d.salesitemsearchname||''),details};});
- if(!imported.length){setSyncMsg('No data rows found. Check that the first worksheet contains a header row followed by data.');return;}if(configured&&session&&company){const{error}=await supabase!.from('records').insert(imported.map(r=>({...r,company_id:company.company_id})));if(error){setSyncMsg('Import failed: '+error.message);return;}await loadRows()}else persistLocal([...imported,...rows]);setImportPreview(imported.slice(0,12));setSyncMsg('Imported '+imported.length+' records; skipped '+blankRows+' blank rows. The first records are shown above the module dashboard.');}const nav=(m:Mod)=>{setMod(m);setMobile(false);setQuery('')};
+ if(!imported.length){setSyncMsg('No data rows found. Check that the first worksheet contains a header row followed by data.');return;}
+ if(mod==='bom'||mod==='dashboard'){
+  try{
+   let existing:Rec[]=[];
+   if(configured&&session&&company&&supabase){
+    for(let from=0;from<100000;from+=1000){const{data,error}=await supabase.from('records').select('*').eq('company_id',company.company_id).eq('module','bom').order('created_at',{ascending:true}).range(from,from+999);if(error)throw error;const page=(data||[]) as Rec[];existing.push(...page);if(page.length<1000)break;}
+   }else existing=rows.filter(r=>r.module==='bom');
+   const identity=(r:Rec)=>{const d=r.details||{};const bom=normalizeRef(d.BOM||d['Master BOM']||d.rootBOMId||d.salesitemid);const part=normalizeRef(d['Part number']||d.itemid||r.title);const line=normalizeRef(d['Line number']||d.LINENUM||d.lineNum||d['BOM line']||'');const group=normalizeRef(d['Product group']||d.PRODUCTGROUPID||'');return [bom,part,line,group].join('|');};
+   const canonical=(v:any):any=>Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.keys(v).sort().reduce((o:any,k)=>{o[k]=canonical(v[k]);return o;},{}):v;
+   const fingerprint=(r:Rec)=>JSON.stringify(canonical({title:r.title,status:r.status,record_date:r.record_date,value:r.value,notes:r.notes,details:r.details||{}}));
+   const byKey=new Map<string,Rec>();existing.forEach(r=>byKey.set(identity(r),r));
+   const toSave:Rec[]=[];let added=0,updated=0,unchanged=0,duplicates=0;const seen=new Set<string>();
+   for(const source of imported){const key=identity(source);if(seen.has(key)){duplicates++;continue;}seen.add(key);const prior=byKey.get(key);
+    if(!prior){toSave.push(source);added++;continue;}
+    const mergedDetails={...(source.details||{})};
+    ['Validation status','Validation date','Approval status','Blocking status'].forEach(k=>{if((mergedDetails[k]===undefined||mergedDetails[k]==='')&&prior.details?.[k]!==undefined)mergedDetails[k]=prior.details[k];});
+    const next:Rec={...source,id:prior.id,created_at:prior.created_at,details:mergedDetails};
+    if(fingerprint(next)===fingerprint(prior)){unchanged++;continue;}
+    toSave.push(next);updated++;
+   }
+   if(configured&&session&&company&&supabase){
+    for(let i=0;i<toSave.length;i+=250){const batch=toSave.slice(i,i+250).map(r=>({...r,company_id:company.company_id}));const{error}=await supabase.from('records').upsert(batch,{onConflict:'id'});if(error)throw error;}
+    await loadRows();
+   }else if(toSave.length){const changed=new Map(toSave.map(r=>[r.id,r]));persistLocal([...rows.filter(r=>!changed.has(r.id)),...toSave]);}
+   setImportPreview(imported.slice(0,12));
+   setSyncMsg('BOM synchronization complete · '+added+' added · '+updated+' updated · '+unchanged+' unchanged · '+duplicates+' duplicate source rows skipped · '+blankRows+' blank rows skipped. Existing BOMs missing from this file were kept unchanged.');
+  }catch(e:any){setSyncMsg('BOM synchronization failed: '+(e?.message||'Unknown error'))}
+  return;
+ }
+ if(configured&&session&&company){const{error}=await supabase!.from('records').insert(imported.map(r=>({...r,company_id:company.company_id})));if(error){setSyncMsg('Import failed: '+error.message);return;}await loadRows()}else persistLocal([...imported,...rows]);setImportPreview(imported.slice(0,12));setSyncMsg('Imported '+imported.length+' records; skipped '+blankRows+' blank rows. The first records are shown above the module dashboard.');}const nav=(m:Mod)=>{setMod(m);setMobile(false);setQuery('')};
  const labels=(m:Mod)=>t[m]||titles[m]||m;
  return <div className="app" dir={rtl?'rtl':'ltr'}>
   <aside className={`sidebar ${mobile?'open':''}`}><div className="brand"><div className="brandmark">F</div><div><b>FactoryOps <span>AI</span></b><small>Industrial workspace</small></div><button className="mobileClose" onClick={()=>setMobile(false)}><X/></button></div><div className="navlabel">{t.workspace}</div>{modules.map(m=>{const I=icons[m];return <button key={m} className={`navitem ${mod===m?'active':''}`} onClick={()=>nav(m)}><I size={18}/><span>{labels(m)}</span>{m==='ai'&&<i>NEW</i>}</button>})}<div className="sidebarBottom"><div className="statusdot"/><span>{configured&&session?t.cloudMode:t.localMode}</span></div></aside>
