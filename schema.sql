@@ -111,3 +111,85 @@ create policy "Admins and managers can delete records" on public.records
    where m.company_id=records.company_id and m.user_id=auth.uid()
    and m.role in ('admin','manager'))
  );
+
+
+-- Dedicated AX BOM synchronization tables.
+-- The Excel workbook remains the source of truth; source_payload preserves every AX column.
+create table if not exists public.bom_lines (
+ id uuid primary key default gen_random_uuid(),
+ company_id uuid not null references public.companies(id) on delete cascade,
+ line_key text not null,
+ module text not null default '',
+ bom text not null default '',
+ part_number text not null default '',
+ product_name text not null default '',
+ product_group text not null default '',
+ product_classification text not null default '',
+ sub_product_group text not null default '',
+ product_type text not null default '',
+ unit text not null default '',
+ production_status text not null default '',
+ quantity numeric,
+ exchange_rate numeric,
+ production_line text not null default '',
+ approval_status text not null default '',
+ validation_status text not null default '',
+ validation_date date,
+ master_bom text not null default '',
+ blocking_status text not null default '',
+ price numeric,
+ currency text not null default '',
+ source_payload jsonb not null default '{}'::jsonb,
+ source_hash text not null default '',
+ is_active boolean not null default true,
+ first_seen_at timestamptz not null default now(),
+ last_seen_at timestamptz not null default now(),
+ updated_at timestamptz not null default now(),
+ unique(company_id,line_key)
+);
+create index if not exists bom_lines_company_bom_idx on public.bom_lines(company_id,bom);
+create index if not exists bom_lines_company_part_idx on public.bom_lines(company_id,part_number);
+create index if not exists bom_lines_company_active_idx on public.bom_lines(company_id,is_active);
+create table if not exists public.bom_sync_runs (
+ id uuid primary key default gen_random_uuid(),
+ company_id uuid not null references public.companies(id) on delete cascade,
+ source_name text not null default 'AX Power Query workbook',
+ source_file_id text,
+ source_modified_at timestamptz,
+ started_at timestamptz not null default now(),
+ completed_at timestamptz,
+ status text not null default 'running' check(status in ('running','completed','failed','preview')),
+ rows_read integer not null default 0,
+ rows_added integer not null default 0,
+ rows_updated integer not null default 0,
+ rows_unchanged integer not null default 0,
+ rows_missing integer not null default 0,
+ error_message text not null default '',
+ created_by uuid references auth.users(id)
+);
+create index if not exists bom_sync_runs_company_date_idx on public.bom_sync_runs(company_id,started_at desc);
+alter table public.bom_lines enable row level security;
+alter table public.bom_sync_runs enable row level security;
+drop policy if exists "Members can read BOM lines" on public.bom_lines;
+drop policy if exists "Operators can insert BOM lines" on public.bom_lines;
+drop policy if exists "Operators can update BOM lines" on public.bom_lines;
+drop policy if exists "Managers can delete BOM lines" on public.bom_lines;
+drop policy if exists "Members can read BOM sync history" on public.bom_sync_runs;
+drop policy if exists "Operators can create BOM sync runs" on public.bom_sync_runs;
+drop policy if exists "Operators can update BOM sync runs" on public.bom_sync_runs;
+create policy "Members can read BOM lines" on public.bom_lines
+ for select to authenticated using(public.is_company_member(company_id));
+create policy "Operators can insert BOM lines" on public.bom_lines
+ for insert to authenticated with check(exists(select 1 from public.company_members m where m.company_id=bom_lines.company_id and m.user_id=auth.uid() and m.role in ('admin','manager','operator')));
+create policy "Operators can update BOM lines" on public.bom_lines
+ for update to authenticated using(exists(select 1 from public.company_members m where m.company_id=bom_lines.company_id and m.user_id=auth.uid() and m.role in ('admin','manager','operator')))
+ with check(exists(select 1 from public.company_members m where m.company_id=bom_lines.company_id and m.user_id=auth.uid() and m.role in ('admin','manager','operator')));
+create policy "Managers can delete BOM lines" on public.bom_lines
+ for delete to authenticated using(exists(select 1 from public.company_members m where m.company_id=bom_lines.company_id and m.user_id=auth.uid() and m.role in ('admin','manager')));
+create policy "Members can read BOM sync history" on public.bom_sync_runs
+ for select to authenticated using(public.is_company_member(company_id));
+create policy "Operators can create BOM sync runs" on public.bom_sync_runs
+ for insert to authenticated with check(exists(select 1 from public.company_members m where m.company_id=bom_sync_runs.company_id and m.user_id=auth.uid() and m.role in ('admin','manager','operator')));
+create policy "Operators can update BOM sync runs" on public.bom_sync_runs
+ for update to authenticated using(exists(select 1 from public.company_members m where m.company_id=bom_sync_runs.company_id and m.user_id=auth.uid() and m.role in ('admin','manager','operator')))
+ with check(exists(select 1 from public.company_members m where m.company_id=bom_sync_runs.company_id and m.user_id=auth.uid() and m.role in ('admin','manager','operator')));
