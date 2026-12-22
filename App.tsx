@@ -214,9 +214,12 @@ suppliers:{'Supplier':'Example Supplier Ltd','Supplier code':'SUP-001','Supplier
    };
    // SheetJS can represent worksheets as dense !data arrays or sparse A1-style keys.
    const dense=ws['!data'];
-   if(Array.isArray(dense)){
-    for(let rr=0;rr<dense.length;rr++){
-     const cells=dense[rr];if(!Array.isArray(cells))continue;
+   // SheetJS dense worksheets may expose rows either on !data or directly
+   // as numeric properties on the worksheet array (older dense layout).
+   const denseRows=Array.isArray(dense)?dense:(Array.isArray(ws)?ws:null);
+   if(denseRows){
+    for(let rr=0;rr<denseRows.length;rr++){
+     const cells=denseRows[rr];if(!Array.isArray(cells))continue;
      for(let cc=0;cc<cells.length;cc++)addCell(rr,cc,cells[cc]);
     }
    }
@@ -259,7 +262,9 @@ suppliers:{'Supplier':'Example Supplier Ltd','Supplier code':'SUP-001','Supplier
  }
  if(!data.length){
   const detectedHeaders=selectedSheet&&selectedHeader>=0?(sheetMatrices[selectedSheet][selectedHeader]||[]).map((v:any)=>String(v??'').trim()).filter(Boolean).join(' | '):'none';
-  setSyncMsg('No populated data rows were read from the workbook. '+wb.SheetNames.map(n=>n+': '+sheetDiagnostics[n]).join(' | ')+'. Detected header: '+(selectedSheet?selectedSheet+' row '+(selectedHeader+1):'none')+'. Header values: '+detectedHeaders+'. Save the workbook after Refresh All and confirm the query result is loaded to a worksheet table (not connection-only).');
+  const inspect=(ws:any)=>{if(!ws||typeof ws!=='object')return 'missing';const keys=Object.keys(ws);const cell=(a:string)=>{const c=ws[a];return c?JSON.stringify({t:c.t,v:c.v,w:c.w,f:c.f}).slice(0,120):'missing'};return 'keys='+keys.slice(0,14).join(',')+'; array='+Array.isArray(ws)+'; !data='+(Array.isArray(ws['!data'])?'array('+ws['!data'].length+')':typeof ws['!data'])+'; A1='+cell('A1')+'; A2='+cell('A2')+'; B1='+cell('B1')+'; B2='+cell('B2')};
+  const structure=wb.SheetNames.map(n=>n+' {'+inspect(wb.Sheets?.[n])+'}').join(' || ');
+  setSyncMsg('No populated data rows were read. File='+file.name+'; bytes='+file.size+'; type='+(file.type||'unknown')+'. '+wb.SheetNames.map(n=>n+': '+sheetDiagnostics[n]).join(' | ')+'. Worksheet inspection: '+structure+'. Detected header: '+(selectedSheet?selectedSheet+' row '+(selectedHeader+1):'none')+'. Header values: '+detectedHeaders+'.');
   return;
  }
  const blankRows=0;const validData=data;
