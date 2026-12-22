@@ -85,3 +85,36 @@ Minimum operating routine until managed database backups are enabled:
 Cloud mode is optional. If the two GitHub variables are absent, the application uses browser-local storage; data will not synchronize between devices. A successful build does not prove RLS isolation or backup recovery. Complete the tests above before loading confidential supplier, customer, employee, pricing, or production information.
 
 FactoryOps AI currently has no in-app invitation/member administration, automated backup scheduler, or full audit-trail interface. These remain separate development items.
+
+
+## 8. AX BOM master workbook integration — planned connection
+
+The operational source is one final refreshed Excel table produced by AX through Power Query. Keep the existing workbook and query structure as the master source.
+
+### Intended operating sequence
+
+1. Refresh the AX Power Query workbook in Excel using **Refresh All**.
+2. Save the workbook to its existing OneDrive / SharePoint location and wait for the cloud save to complete.
+3. In FactoryOps AI, connect to that workbook through Microsoft Graph using a Microsoft Entra ID application and delegated sign-in.
+4. FactoryOps AI downloads the latest saved workbook, reads the single final table, validates its headers and rows, and displays a preview.
+5. On confirmation, synchronize rows using a stable line key and content hash. New and changed rows are upserted; unchanged rows are skipped.
+6. Rows absent from a later source snapshot are marked inactive / missing for review, not automatically deleted.
+7. Each run is logged in `bom_sync_runs`; the complete original AX row is preserved in `bom_lines.source_payload`.
+
+### Canonical BOM template
+
+The BOM import template now uses these 20 standard columns, in this order:
+
+`Module`, `BOM`, `Part number`, `Product name`, `Product group`, `Product classification`, `Sub product group`, `Product type`, `Unit`, `Production status`, `Quantity`, `Exchange rate`, `Production line`, `Approval status`, `Validation status`, `Validation date`, `Master BOM`, `Blocking status`, `PRICE`, `Currency`.
+
+AX-specific columns are retained in the raw source payload rather than discarded. The stable line key must be confirmed from the actual AX table (ideally a unique BOM-line ID or a combination including BOM, item and line sequence). Do not assume BOM + part number is unique until verified.
+
+### Microsoft 365 security and deployment requirements
+
+The browser integration must use Microsoft Entra ID delegated authentication and Microsoft Graph read-only file permissions (for example, Files.Read with the minimum tenant scope permitted). Do not put a Microsoft client secret, refresh token, or Supabase service-role key in frontend code or GitHub Pages variables. The Entra application must be configured for a Single Page Application redirect URI matching the deployed FactoryOps URL. Tenant policy may require an administrator to approve consent.
+
+The first integration phase will be user-initiated **Connect / Select workbook / Preview / Synchronize**. Automatic background synchronization can be added later using a secured server-side process; a static GitHub Pages app cannot safely hold Microsoft refresh credentials or run scheduled jobs while the browser is closed.
+
+### Database migration
+
+The schema now creates tenant-isolated `bom_lines` and `bom_sync_runs` tables with RLS. Apply the updated complete `schema.sql` in Supabase SQL Editor before enabling the synchronization UI. This is an additive migration and does not delete the existing `records` table or its data.
