@@ -72,6 +72,9 @@ drop policy if exists "Admins can add members" on public.company_members;
 drop policy if exists "Members can read company records" on public.records;
 drop policy if exists "Members can create company records" on public.records;
 drop policy if exists "Members can update company records" on public.records;
+-- Also remove the names used by the earlier deployed schema.
+drop policy if exists "Operators and above can create company records" on public.records;
+drop policy if exists "Operators and above can update company records" on public.records;
 drop policy if exists "Admins and managers can delete records" on public.records;
 
 create policy "Members can view their companies" on public.companies
