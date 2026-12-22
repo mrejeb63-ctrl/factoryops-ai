@@ -202,6 +202,7 @@ suppliers:{'Supplier':'Example Supplier Ltd','Supplier code':'SUP-001','Supplier
  const normalizeHeader=(value:any)=>String(value??'').trim().toLowerCase().replace(/[^a-z0-9]/g,'');
  const sheetMatrices:Record<string,any[][]>={};const sheetRanges:Record<string,string>={};const sheetDiagnostics:Record<string,string>={};
  const readSheetMatrix=(ws:any)=>{
+   if(!ws||typeof ws!=='object')return [];
   let matrix:any[][]=[];
   try{const parsed=XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:'',blankrows:true}) as any[][];if(Array.isArray(parsed)&&parsed.length)matrix=parsed.slice(0,20001);}catch{}
   if(!matrix.length&&ws['!ref']){
@@ -211,8 +212,10 @@ suppliers:{'Supplier':'Example Supplier Ltd','Supplier code':'SUP-001','Supplier
   return matrix;
  };
  let data:any[]=[];let selectedSheet='';let selectedHeader=-1;let bestScore=-1;
- for(const sheetName of wb.SheetNames){
-  const ws=wb.Sheets[sheetName];const matrix=readSheetMatrix(ws);sheetMatrices[sheetName]=matrix;sheetRanges[sheetName]=String(ws['!ref']||'no cell range');
+ for(const sheetName of (Array.isArray(wb.SheetNames)?wb.SheetNames:[])){
+   const ws=wb.Sheets?.[sheetName];
+   if(!ws||typeof ws!=='object'){sheetMatrices[sheetName]=[];sheetRanges[sheetName]='worksheet object missing';sheetDiagnostics[sheetName]='worksheet object missing in workbook structure';continue;}
+  const matrix=readSheetMatrix(ws);sheetMatrices[sheetName]=matrix;sheetRanges[sheetName]=String(ws['!ref']||'no cell range');
   const scan=Math.min(matrix.length,100);
   for(let ri=0;ri<scan;ri++){
    const cells=(matrix[ri]||[]).map((v:any)=>String(v??'').trim());const nonempty=cells.filter((v:string)=>v!=='');
