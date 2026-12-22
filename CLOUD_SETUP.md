@@ -58,6 +58,28 @@ Before business-critical use, configure Supabase database backups/PITR according
 
 Perform a restore drill into a separate test project before relying on backups. Record the recovery point and recovery time achieved.
 
+### In-app logical backup and restore
+
+Open **Settings → Data Backup & Recovery**.
+
+1. Select **Export full JSON backup**. In cloud mode, the app reads all records in the active company in pages before creating the file. In local mode, it exports the records stored in that browser profile.
+2. Store the downloaded JSON file in an approved, access-controlled location outside the device (for example, company-managed OneDrive/SharePoint with restricted access). The file may contain production, supplier, quality, cost or employee-related information.
+3. To recover records, sign in to the intended destination workspace, open **Restore JSON backup**, select a FactoryOps JSON backup and confirm the destination. Restore creates new record IDs and assigns the active company ID; it does not trust or reuse the source company ID.
+4. Existing records are not deleted or overwritten. Exact matching records (module, title, status, date, value, notes and details) are skipped. The app reports imported and skipped/invalid counts. If a cloud batch fails partway through, the message reports how many records were inserted before the failure; rerun the restore to skip matching rows already inserted.
+5. Test restore first in a separate test workspace. A successful download is not proof that a full disaster-recovery exercise has succeeded.
+
+The JSON file is a **logical export of FactoryOps `records` only**. It does not contain Supabase Auth users, company membership rows, SQL schema/policies, Storage objects, other database tables or point-in-time database state. It is not a replacement for a provider database backup. Excel export is a convenience report and is not the canonical restore format.
+
+### Supabase Free plan and off-site protection
+
+Supabase Free does not provide scheduled daily database backups. Free projects can also be paused after a period of inactivity. For business-critical use, check the current Supabase plan and official backup/restore documentation, then select a paid backup/PITR option if the required recovery point and retention cannot be met by manual exports.
+
+Minimum operating routine until managed database backups are enabled:
+- Export the FactoryOps JSON backup after significant data imports or at the end of each working day.
+- Keep at least two dated copies in a company-approved off-device location, with access restricted to authorized personnel.
+- Periodically restore a copy into a separate test workspace and record the test date, record counts, and any errors.
+- Separately arrange database-level backups for schema, authentication and membership data; the in-app file does not cover them.
+
 ## 7. Release boundaries
 
 Cloud mode is optional. If the two GitHub variables are absent, the application uses browser-local storage; data will not synchronize between devices. A successful build does not prove RLS isolation or backup recovery. Complete the tests above before loading confidential supplier, customer, employee, pricing, or production information.
