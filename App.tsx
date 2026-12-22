@@ -286,7 +286,7 @@ suppliers:{'Supplier':'Example Supplier Ltd','Supplier code':'SUP-001','Supplier
   try{
    let existing:Rec[]=[];
    if(configured&&session&&company&&supabase){
-    for(let from=0;from<100000;from+=1000){const{data,error}=await supabase.from('records').select('*').eq('company_id',company.company_id).eq('module','bom').order('created_at',{ascending:true}).range(from,from+999);if(error)throw error;const page=(data||[]) as Rec[];existing.push(...page);if(page.length<1000)break;}
+    for(let from=0;from<100000;from+=250){setSyncMsg('Preparing BOM synchronization · reading existing records '+(from+1)+'–'+(from+250)+'…');const{data,error}=await supabase.from('records').select('id,company_id,module,title,status,record_date,value,notes,details,created_at').eq('company_id',company.company_id).eq('module','bom').order('created_at',{ascending:true}).range(from,from+249);if(error)throw error;const page=(data||[]) as Rec[];existing.push(...page);if(page.length<250)break;}
    }else existing=rows.filter(r=>r.module==='bom');
    const identity=(r:Rec)=>{const d=r.details||{};const bom=normalizeRef(d.BOM||d.salesitemid||d['Master BOM']||d.rootBOMId);const part=normalizeRef(d['Part number']||d.itemid||r.title);const line=normalizeRef(d['Line number']||d.LINENUM||d.lineNum||d['BOM line']||'');const group=normalizeRef(d['Product group']||d.PRODUCTGROUPID||'');const axId=normalizeRef(d.recid||'');return [bom,part,line,group,axId].join('|');};
    const canonical=(v:any):any=>Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.keys(v).sort().reduce((o:any,k)=>{o[k]=canonical(v[k]);return o;},{}):v;
@@ -302,7 +302,7 @@ suppliers:{'Supplier':'Example Supplier Ltd','Supplier code':'SUP-001','Supplier
     toSave.push(next);updated++;
    }
    if(configured&&session&&company&&supabase){
-    for(let i=0;i<toSave.length;i+=250){const batch=toSave.slice(i,i+250).map(r=>({...r,company_id:company.company_id}));const{error}=await supabase.from('records').upsert(batch,{onConflict:'id'});if(error)throw error;}
+    for(let i=0;i<toSave.length;i+=25){const batch=toSave.slice(i,i+25).map(r=>({...r,company_id:company.company_id}));setSyncMsg('Saving BOM records · '+Math.min(i+batch.length,toSave.length)+' / '+toSave.length+'…');const{error}=await supabase.from('records').upsert(batch,{onConflict:'id'});if(error)throw new Error('Database write failed at record '+(i+1)+' of '+toSave.length+' (batch '+(Math.floor(i/25)+1)+'): '+error.message);}
     await loadRows();
    }else if(toSave.length){const changed=new Map(toSave.map(r=>[r.id,r]));persistLocal([...rows.filter(r=>!changed.has(r.id)),...toSave]);}
    setImportPreview(imported.slice(0,12));
@@ -310,7 +310,7 @@ suppliers:{'Supplier':'Example Supplier Ltd','Supplier code':'SUP-001','Supplier
   }catch(e:any){setSyncMsg('BOM synchronization failed: '+(e?.message||'Unknown error'))}
   return;
  }
- if(configured&&session&&company){const{error}=await supabase!.from('records').insert(imported.map(r=>({...r,company_id:company.company_id})));if(error){setSyncMsg('Import failed: '+error.message);return;}await loadRows()}else persistLocal([...imported,...rows]);setImportPreview(imported.slice(0,12));setSyncMsg('Imported '+imported.length+' records; skipped '+blankRows+' blank rows. The first records are shown above the module dashboard.');}const nav=(m:Mod)=>{setMod(m);setMobile(false);setQuery('')};
+ if(configured&&session&&company){for(let i=0;i<imported.length;i+=25){const batch=imported.slice(i,i+25).map(r=>({...r,company_id:company.company_id}));setSyncMsg('Importing records · '+Math.min(i+batch.length,imported.length)+' / '+imported.length+'…');const{error}=await supabase!.from('records').insert(batch);if(error){setSyncMsg('Import failed at record '+(i+1)+' of '+imported.length+': '+error.message);return;}}await loadRows()}else persistLocal([...imported,...rows]);setImportPreview(imported.slice(0,12));setSyncMsg('Imported '+imported.length+' records; skipped '+blankRows+' blank rows. The first records are shown above the module dashboard.');}const nav=(m:Mod)=>{setMod(m);setMobile(false);setQuery('')};
  const labels=(m:Mod)=>t[m]||titles[m]||m;
  return <div className="app" dir={rtl?'rtl':'ltr'}>
   <aside className={`sidebar ${mobile?'open':''}`}><div className="brand"><div className="brandmark">F</div><div><b>FactoryOps <span>AI</span></b><small>Industrial workspace</small></div><button className="mobileClose" onClick={()=>setMobile(false)}><X/></button></div><div className="navlabel">{t.workspace}</div>{modules.map(m=>{const I=icons[m];return <button key={m} className={`navitem ${mod===m?'active':''}`} onClick={()=>nav(m)}><I size={18}/><span>{labels(m)}</span>{m==='ai'&&<i>NEW</i>}</button>})}<div className="sidebarBottom"><div className="statusdot"/><span>{configured&&session?t.cloudMode:t.localMode}</span></div></aside>
