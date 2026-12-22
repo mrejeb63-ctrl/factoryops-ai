@@ -199,15 +199,43 @@ suppliers:{'Supplier':'Example Supplier Ltd','Supplier code':'SUP-001','Supplier
 }
  async function importExcel(file:File){if(!canWrite){setSyncMsg('Your workspace role is read-only. Contact an administrator for import access.');return;}const XLSX=await getXLSX();const buf=await file.arrayBuffer();const wb=XLSX.read(buf,{cellDates:false});
  const headerHints=['dataareaid','salesitemid','salesitemsearchname','rootbomid','rootapproved','rootblocked','parentbomid','parentactive','parentapproved','parentblocked','itemid','name','searchname','bre_itemclassification','productgroupid','subproductgroupid','bre_exchangerate','bre_fullbomqty','bomlevel','scrapvar','bre_wrkctrid','bre_mes_regenerated','recid','productionline','axc_parentbomrecid','axc_sparealternative','axc_itempriority','position','linenum','itembomid','bomqty','todate','unitid','inventdimid','bom','part number','product group','product name','quantity','production line','module','price','currency'];
- const sheetMatrices:Record<string,any[][]>={};const sheetRanges:Record<string,string>={};
- const readSheetMatrix=(ws:any)=>{const ref=ws['!ref'];if(!ref)return[];const range=XLSX.utils.decode_range(ref);const maxRow=Math.min(range.e.r,20000);const maxCol=Math.min(range.e.c,500);const matrix:any[][]=[];for(let rr=range.s.r;rr<=maxRow;rr++){const row:any[]=[];for(let cc=range.s.c;cc<=maxCol;cc++){const cell=ws[XLSX.utils.encode_cell({r:rr,c:cc})];row[cc-range.s.c]=cell?(cell.v??cell.w??''):'';}matrix[rr-range.s.r]=row;}return matrix;};
+ const normalizeHeader=(value:any)=>String(value??'').trim().toLowerCase().replace(/[^a-z0-9]/g,'');
+ const sheetMatrices:Record<string,any[][]>={};const sheetRanges:Record<string,string>={};const sheetDiagnostics:Record<string,string>={};
+ const readSheetMatrix=(ws:any)=>{
+  let matrix:any[][]=[];
+  try{const parsed=XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:'',blankrows:true}) as any[][];if(Array.isArray(parsed)&&parsed.length)matrix=parsed.slice(0,20001);}catch{}
+  if(!matrix.length&&ws['!ref']){
+   const range=XLSX.utils.decode_range(ws['!ref']);const maxRow=Math.min(range.e.r,range.s.r+20000);const maxCol=Math.min(range.e.c,range.s.c+500);
+   for(let rr=range.s.r;rr<=maxRow;rr++){const row:any[]=[];for(let cc=range.s.c;cc<=maxCol;cc++){const cell=ws[XLSX.utils.encode_cell({r:rr,c:cc})];row[cc-range.s.c]=cell?(cell.v??cell.w??''):'';}matrix[rr-range.s.r]=row;}
+  }
+  return matrix;
+ };
  let data:any[]=[];let selectedSheet='';let selectedHeader=-1;let bestScore=-1;
- for(const sheetName of wb.SheetNames){const ws=wb.Sheets[sheetName];const matrix=readSheetMatrix(ws);sheetMatrices[sheetName]=matrix;sheetRanges[sheetName]=String(ws['!ref']||'no cell range');const scan=Math.min(matrix.length,100);
-  for(let ri=0;ri<scan;ri++){const cells=(matrix[ri]||[]).map((v:any)=>String(v??'').trim());const nonempty=cells.filter((v:string)=>v!=='');if(nonempty.length<2)continue;const normalized=nonempty.map((v:string)=>v.toLowerCase().replace(/\\s+/g,'').replace(/_/g,''));const hintScore=normalized.reduce((n:number,v:string)=>n+(headerHints.some(h=>v===h.replace(/\\s+/g,'').replace(/_/g,'')||v.includes(h.replace(/\\s+/g,'').replace(/_/g,'')))?1:0),0);const score=hintScore*100+Math.min(nonempty.length,40)+(matrix.length-ri>1?5:0);
+ for(const sheetName of wb.SheetNames){
+  const ws=wb.Sheets[sheetName];const matrix=readSheetMatrix(ws);sheetMatrices[sheetName]=matrix;sheetRanges[sheetName]=String(ws['!ref']||'no cell range');
+  const scan=Math.min(matrix.length,100);
+  for(let ri=0;ri<scan;ri++){
+   const cells=(matrix[ri]||[]).map((v:any)=>String(v??'').trim());const nonempty=cells.filter((v:string)=>v!=='');
+   if(nonempty.length<2)continue;
+   const normalized=nonempty.map(normalizeHeader);
+   const hintScore=normalized.reduce((n:number,v:string)=>n+(headerHints.some(h=>normalizeHeader(h)===v)?1:0),0);
+   const score=hintScore*100+Math.min(nonempty.length,40)+(matrix.length-ri>1?5:0);
    if(score>bestScore){bestScore=score;selectedSheet=sheetName;selectedHeader=ri;}
   }
+  const nonemptyRows=matrix.filter((row:any[])=>row&&row.some((v:any)=>v!==null&&v!==undefined&&String(v).trim()!=='')).length;
+  sheetDiagnostics[sheetName]=sheetRanges[sheetName]+'; parsed rows='+matrix.length+'; non-empty rows='+nonemptyRows;
  }
- if(selectedSheet&&selectedHeader>=0){const matrix=sheetMatrices[selectedSheet]||[];const headers=(matrix[selectedHeader]||[]).map((v:any)=>String(v??'').trim());data=matrix.slice(selectedHeader+1).filter((row:any[])=>row&&row.some((v:any)=>v!==null&&v!==undefined&&String(v).trim()!=='')).map((row:any[])=>{const obj:any={};headers.forEach((h:string,i:number)=>{if(h)obj[h]=row[i]??'';});return obj;}).filter((obj:any)=>Object.keys(obj).length>0&&Object.values(obj).some((v:any)=>v!==null&&v!==undefined&&String(v).trim()!==''));}
+ if(selectedSheet&&selectedHeader>=0){
+  const matrix=sheetMatrices[selectedSheet]||[];const headers=(matrix[selectedHeader]||[]).map((v:any)=>String(v??'').trim());
+  data=matrix.slice(selectedHeader+1).filter((row:any[])=>row&&row.some((v:any)=>v!==null&&v!==undefined&&String(v).trim()!=='')).map((row:any[])=>{
+   const obj:any={};headers.forEach((h:string,i:number)=>{if(h)obj[h]=row[i]??'';});return obj;
+  }).filter((obj:any)=>Object.keys(obj).length>0&&Object.values(obj).some((v:any)=>v!==null&&v!==undefined&&String(v).trim()!==''));
+ }
+ if(!data.length){
+  const detectedHeaders=selectedSheet&&selectedHeader>=0?(sheetMatrices[selectedSheet][selectedHeader]||[]).map((v:any)=>String(v??'').trim()).filter(Boolean).join(' | '):'none';
+  setSyncMsg('No populated data rows were read from the workbook. '+wb.SheetNames.map(n=>n+': '+sheetDiagnostics[n]).join(' | ')+'. Detected header: '+(selectedSheet?selectedSheet+' row '+(selectedHeader+1):'none')+'. Header values: '+detectedHeaders+'. Save the workbook after Refresh All and confirm the query result is loaded to a worksheet table (not connection-only).');
+  return;
+ }
  const blankRows=0;const validData=data;
  if(!validData.length){setSyncMsg('Excel cells could not be detected as a table. Sheets: '+wb.SheetNames.map(n=>n+' ['+(sheetRanges[n]||'no cell range')+', '+((sheetMatrices[n]||[]).length)+' rows]').join('; ')+'. Detected header: '+(selectedSheet?selectedSheet+' row '+(selectedHeader+1):'none')+'. Check that the workbook is saved after Refresh All and contains loaded worksheet values, not only a Power Query connection.');return;}
  const imported:Rec[]=validData.map((d:any)=>{const isBom=(mod==='bom'||mod==='dashboard');const pick=(...keys:string[])=>{for(const k of keys){if(d[k]!==undefined&&d[k]!==null&&String(d[k]).trim()!=='')return d[k]}return ''};const details={...d};
