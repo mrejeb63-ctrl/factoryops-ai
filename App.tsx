@@ -203,13 +203,30 @@ suppliers:{'Supplier':'Example Supplier Ltd','Supplier code':'SUP-001','Supplier
  const sheetMatrices:Record<string,any[][]>={};const sheetRanges:Record<string,string>={};const sheetDiagnostics:Record<string,string>={};
  const readSheetMatrix=(ws:any)=>{
    if(!ws||typeof ws!=='object')return [];
-  let matrix:any[][]=[];
-  try{const parsed=XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:'',blankrows:true}) as any[][];if(Array.isArray(parsed)&&parsed.length)matrix=parsed.slice(0,20001);}catch{}
-  if(!matrix.length&&ws['!ref']){
-   const range=XLSX.utils.decode_range(ws['!ref']);const maxRow=Math.min(range.e.r,range.s.r+20000);const maxCol=Math.min(range.e.c,range.s.c+500);
-   for(let rr=range.s.r;rr<=maxRow;rr++){const row:any[]=[];for(let cc=range.s.c;cc<=maxCol;cc++){const cell=ws[XLSX.utils.encode_cell({r:rr,c:cc})];row[cc-range.s.c]=cell?(cell.v??cell.w??''):'';}matrix[rr-range.s.r]=row;}
-  }
-  return matrix;
+   // Build rows from the worksheet's actual cell addresses. sheet_to_json can
+   // return blank placeholder rows for AX exports with very large formatted ranges.
+   const rowMap=new Map<number,any[]>();
+   for(const address of Object.keys(ws)){
+    if(address[0]==='!')continue;
+    if(!/^[A-Z]+[0-9]+$/i.test(address))continue;
+    const cell=ws[address];
+    if(!cell||typeof cell!=='object')continue;
+    const value=cell.v??cell.w??'';
+    if(value===null||value===undefined||String(value).trim()==='')continue;
+    const pos=XLSX.utils.decode_cell(address);
+    let row=rowMap.get(pos.r);
+    if(!row){row=[];rowMap.set(pos.r,row);}
+    row[pos.c]=value;
+   }
+   if(rowMap.size){
+    return Array.from(rowMap.entries()).sort((a,b)=>a[0]-b[0]).map(entry=>entry[1]);
+   }
+   // Fallback for formats where cells are exposed only through sheet_to_json.
+   try{
+    const parsed=XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:'',blankrows:false}) as any[][];
+    if(Array.isArray(parsed))return parsed.filter(row=>Array.isArray(row)&&row.some(v=>v!==null&&v!==undefined&&String(v).trim()!==''));
+   }catch{}
+   return [];
  };
  let data:any[]=[];let selectedSheet='';let selectedHeader=-1;let bestScore=-1;
  for(const sheetName of (Array.isArray(wb.SheetNames)?wb.SheetNames:[])){
