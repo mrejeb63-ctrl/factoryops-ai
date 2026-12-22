@@ -197,7 +197,7 @@ suppliers:{'Supplier':'Example Supplier Ltd','Supplier code':'SUP-001','Supplier
  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(instructions),'Instructions');
  XLSX.writeFile(wb,`FactoryOps_${mod}_Import_Template.xlsx`);
 }
- async function importExcel(file:File){if(!canWrite){setSyncMsg('Your workspace role is read-only. Contact an administrator for import access.');return;}const XLSX=await getXLSX();const buf=await file.arrayBuffer();const wb=XLSX.read(buf,{type:'array',cellDates:false});
+ async function importExcel(file:File){if(!canWrite){setSyncMsg('Your workspace role is read-only. Contact an administrator for import access.');return;}const XLSX=await getXLSX();const buf=await file.arrayBuffer();let wb:any=XLSX.read(new Uint8Array(buf),{type:'array',cellDates:false,dense:false,bookSheets:false,bookProps:false});if(!wb?.Sheets||!Array.isArray(wb?.SheetNames)||wb.SheetNames.some((n:string)=>!wb.Sheets?.[n])){const retry:any=XLSX.read(new Uint8Array(buf),{type:'array',cellDates:false,dense:true,WTF:true});if(retry?.Sheets&&Array.isArray(retry?.SheetNames)&&retry.SheetNames.some((n:string)=>retry.Sheets?.[n]))wb=retry;}
  const headerHints=['dataareaid','salesitemid','salesitemsearchname','rootbomid','rootapproved','rootblocked','parentbomid','parentactive','parentapproved','parentblocked','itemid','name','searchname','bre_itemclassification','productgroupid','subproductgroupid','bre_exchangerate','bre_fullbomqty','bomlevel','scrapvar','bre_wrkctrid','bre_mes_regenerated','recid','productionline','axc_parentbomrecid','axc_sparealternative','axc_itempriority','position','linenum','itembomid','bomqty','todate','unitid','inventdimid','bom','part number','product group','product name','quantity','production line','module','price','currency'];
  const normalizeHeader=(value:any)=>String(value??'').trim().toLowerCase().replace(/[^a-z0-9]/g,'');
  const sheetMatrices:Record<string,any[][]>={};const sheetRanges:Record<string,string>={};const sheetDiagnostics:Record<string,string>={};
@@ -263,8 +263,8 @@ suppliers:{'Supplier':'Example Supplier Ltd','Supplier code':'SUP-001','Supplier
  if(!data.length){
   const detectedHeaders=selectedSheet&&selectedHeader>=0?(sheetMatrices[selectedSheet][selectedHeader]||[]).map((v:any)=>String(v??'').trim()).filter(Boolean).join(' | '):'none';
   const inspect=(ws:any)=>{if(!ws||typeof ws!=='object')return 'missing';const keys=Object.keys(ws);const cell=(a:string)=>{const c=ws[a];return c?JSON.stringify({t:c.t,v:c.v,w:c.w,f:c.f}).slice(0,120):'missing'};return 'keys='+keys.slice(0,14).join(',')+'; array='+Array.isArray(ws)+'; !data='+(Array.isArray(ws['!data'])?'array('+ws['!data'].length+')':typeof ws['!data'])+'; A1='+cell('A1')+'; A2='+cell('A2')+'; B1='+cell('B1')+'; B2='+cell('B2')};
-  const structure=wb.SheetNames.map(n=>n+' {'+inspect(wb.Sheets?.[n])+'}').join(' || ');
-  setSyncMsg('No populated data rows were read. File='+file.name+'; bytes='+file.size+'; type='+(file.type||'unknown')+'. '+wb.SheetNames.map(n=>n+': '+sheetDiagnostics[n]).join(' | ')+'. Worksheet inspection: '+structure+'. Detected header: '+(selectedSheet?selectedSheet+' row '+(selectedHeader+1):'none')+'. Header values: '+detectedHeaders+'.');
+  const workbookShape='workbook keys='+Object.keys(wb||{}).join(',')+'; Sheets type='+typeof wb?.Sheets+'; Sheets keys='+Object.keys(wb?.Sheets||{}).slice(0,12).join(',')+'; SheetNames='+JSON.stringify(wb?.SheetNames||[]);const structure=wb.SheetNames.map(n=>n+' {'+inspect(wb.Sheets?.[n])+'}').join(' || ');
+  setSyncMsg('No populated data rows were read. File='+file.name+'; bytes='+file.size+'; type='+(file.type||'unknown')+'. '+wb.SheetNames.map(n=>n+': '+sheetDiagnostics[n]).join(' | ')+'. Workbook inspection: '+workbookShape+'. Worksheet inspection: '+structure+'. Detected header: '+(selectedSheet?selectedSheet+' row '+(selectedHeader+1):'none')+'. Header values: '+detectedHeaders+'.');
   return;
  }
  const blankRows=0;const validData=data;
