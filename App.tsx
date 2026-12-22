@@ -206,17 +206,23 @@ suppliers:{'Supplier':'Example Supplier Ltd','Supplier code':'SUP-001','Supplier
    // Build rows from the worksheet's actual cell addresses. sheet_to_json can
    // return blank placeholder rows for AX exports with very large formatted ranges.
    const rowMap=new Map<number,any[]>();
-   for(const address of Object.keys(ws)){
-    if(address[0]==='!')continue;
-    if(!/^[A-Z]+[0-9]+$/i.test(address))continue;
-    const cell=ws[address];
-    if(!cell||typeof cell!=='object')continue;
+   const addCell=(rowIndex:number,colIndex:number,cell:any)=>{
+    if(!cell||typeof cell!=='object')return;
     const value=cell.v??cell.w??'';
-    if(value===null||value===undefined||String(value).trim()==='')continue;
-    const pos=XLSX.utils.decode_cell(address);
-    let row=rowMap.get(pos.r);
-    if(!row){row=[];rowMap.set(pos.r,row);}
-    row[pos.c]=value;
+    if(value===null||value===undefined||String(value).trim()==='')return;
+    let row=rowMap.get(rowIndex);if(!row){row=[];rowMap.set(rowIndex,row);}row[colIndex]=value;
+   };
+   // SheetJS can represent worksheets as dense !data arrays or sparse A1-style keys.
+   const dense=ws['!data'];
+   if(Array.isArray(dense)){
+    for(let rr=0;rr<dense.length;rr++){
+     const cells=dense[rr];if(!Array.isArray(cells))continue;
+     for(let cc=0;cc<cells.length;cc++)addCell(rr,cc,cells[cc]);
+    }
+   }
+   for(const address of Object.keys(ws)){
+    if(address[0]==='!'||!/^[A-Z]+[0-9]+$/i.test(address))continue;
+    const pos=XLSX.utils.decode_cell(address);addCell(pos.r,pos.c,ws[address]);
    }
    if(rowMap.size){
     return Array.from(rowMap.entries()).sort((a,b)=>a[0]-b[0]).map(entry=>entry[1]);
