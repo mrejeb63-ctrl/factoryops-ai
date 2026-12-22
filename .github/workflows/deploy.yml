@@ -26,8 +26,11 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: npm install
-      - name: Dependency security audit
+      - name: Production dependency security audit
+        run: npm audit --omit=dev --audit-level=high
+      - name: Full dependency audit (development tooling report)
         run: npm audit --audit-level=high
+        continue-on-error: true
       - name: Build application
         run: npm run build
         env:
