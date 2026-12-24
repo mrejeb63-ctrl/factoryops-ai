@@ -1,11 +1,16 @@
 export type WorkbookRec = { id:string; module:string; title:string; record_date:string; details?:Record<string,any> };
 const norm = (v:any, normalizeRef:(v:any)=>string) => normalizeRef(v);
-const familyOf = (value:any, group:any='') => {
-  const x=(String(value||'')+' '+String(group||'')).toLowerCase();
-  if(x.includes('starter')) return 'Starters';
-  if(x.includes('alternator')||x.includes('alt')) return 'Alternators';
-  if(x.includes('egr')) return 'EGR';
-  if(x.includes('psp')||x.includes('pump')) return 'PSP';
+const familyOf = (value:any, group:any='', subgroup:any='') => {
+  const code=String(value||'').trim().slice(0,3).toUpperCase();
+  if(code==='01-') return 'Alternators';
+  if(code==='02-') return 'Starters';
+  if(code==='08-') return 'EGR';
+  if(code==='04-') return 'PSP';
+  const x=(String(value||'')+' '+String(group||'')+' '+String(subgroup||'')).toLowerCase();
+  if(x.includes('starter')||x.includes('sp_st')) return 'Starters';
+  if(x.includes('alternator')||x.includes('alt')||x.includes('sp_al')) return 'Alternators';
+  if(x.includes('egr')||x.includes('sp_egr')) return 'EGR';
+  if(x.includes('psp')||x.includes('pump')||x.includes('sp_sp')) return 'PSP';
   return 'Unassigned';
 };
 const number = (v:any) => { const n=Number(v); return Number.isFinite(n)?n:0; };
@@ -51,7 +56,7 @@ export function calculateWorkbookAccuracy(
     const candidates=bomByKey.get(bomNorm)||[];
     if(!candidates.length){unmatched.push({id:monthBom,title:bomNorm,reference:bomNorm,reason:'Usage BOM reference does not match a BOM master BOM'});continue;}
     const first=candidates[0].details||{};
-    const line=familyOf(pick(first,['Production line','productionline','BRE_WRKCTRID']),pick(first,['Product group','PRODUCTGROUPID']));
+    const line=familyOf(pick(first,['salesitemid','Production line','productionline','BRE_WRKCTRID']),pick(first,['Production line','productionline','BRE_WRKCTRID','Product group','PRODUCTGROUPID']),pick(first,['Sub product group','SUBPRODUCTGROUPID']));
     const minimumFg=line==='Alternators'||line==='Starters'?100:line==='EGR'?50:line==='PSP'?5:Infinity;
     const fgEligible=fg>=minimumFg;
     for(const b of candidates){
