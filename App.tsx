@@ -80,7 +80,37 @@ export default function App(){
  const maintenanceIntelligence=useMemo(()=>{const records=rows.filter(r=>r.module==='maintenance');const today=new Date().toISOString().slice(0,10);const group=(field:string)=>{const map:Record<string,any>={};records.forEach(r=>{const key=String(r.details?.[field]||'Unspecified').trim()||'Unspecified';const x=map[key]||(map[key]={name:key,records:0,downtime:0,open:0,closed:0});x.records++;x.downtime+=Number(r.details?.['Downtime hours']||0);if(['closed','completed','done'].includes(String(r.status||'').toLowerCase()))x.closed++;else x.open++});return Object.values(map).sort((a:any,b:any)=>b.records-a.records||b.downtime-a.downtime)};const costs:Record<string,any>={};records.forEach(r=>{const cost=Number(r.details?.['Spare parts cost']||0);if(cost>0){const currency=String(r.details?.Currency||'Unspecified');const x=costs[currency]||(costs[currency]={currency,cost:0,records:0});x.cost+=cost;x.records++}});const monthly:Record<string,any>={};records.forEach(r=>{const date=normalizeExcelDate(r.details?.['Maintenance date']||r.details?.['Planned maintenance date']||r.record_date);const month=date?date.slice(0,7):'Undated';const x=monthly[month]||(monthly[month]={month,records:0,downtime:0});x.records++;x.downtime+=Number(r.details?.['Downtime hours']||0)});const due=records.filter(r=>{const d=normalizeExcelDate(r.details?.['Next due date']||r.details?.['Planned maintenance date']);return d&&d<today&&!['closed','completed','done'].includes(String(r.status||'').toLowerCase())});const dueSoon=records.filter(r=>{const d=normalizeExcelDate(r.details?.['Next due date']||r.details?.['Planned maintenance date']);if(!d||d<today||['closed','completed','done'].includes(String(r.status||'').toLowerCase()))return false;const diff=(new Date(d+'T00:00:00').getTime()-new Date(today+'T00:00:00').getTime())/86400000;return diff<=30});const downtime=records.reduce((a,r)=>a+Number(r.details?.['Downtime hours']||0),0);const recommendations:string[]=[];const topFailures=group('Failure mode').filter((x:any)=>x.name!=='Unspecified').slice(0,3);if(topFailures.length)recommendations.push('Prioritize recurring failure modes: '+topFailures.map((x:any)=>x.name+' ('+x.records+' events)').join(', ')+'.');if(due.length)recommendations.push(due.length+' maintenance tasks are overdue. Review equipment risk, owners and recovery dates.');if(dueSoon.length)recommendations.push(dueSoon.length+' maintenance tasks are due within the next 30 days. Confirm parts and technician availability.');if(downtime>0)recommendations.push('Review the highest-downtime equipment and validate whether repeat failures require a permanent corrective action.');if(!recommendations.length)recommendations.push('Add maintenance dates, failure modes, downtime hours and due dates to activate reliability analysis.');return{records:records.length,equipment:group('Equipment'),failures:group('Failure mode'),types:group('Maintenance type'),monthly:Object.values(monthly).sort((a:any,b:any)=>a.month.localeCompare(b.month)),costs:Object.values(costs),downtime,overdue:due.length,dueSoon:dueSoon.length,open:records.filter(r=>!['closed','completed','done'].includes(String(r.status||'').toLowerCase())).length,closed:records.filter(r=>['closed','completed','done'].includes(String(r.status||'').toLowerCase())).length,avgDowntime:records.length?downtime/records.length:0,recommendations};},[rows]);
  const workbookRows=useMemo(()=>[...(bulkBomRows.length?bulkBomRows:rows.filter(r=>r.module==='bom')),...(bulkUsageRows.length?bulkUsageRows:rows.filter(r=>r.module==='production'))],[bulkBomRows,bulkUsageRows,rows]);
  const usageAnalysis=useMemo(()=>calculateWorkbookAccuracy(workbookRows,normalizeRef,normalizeExcelDate),[workbookRows]);
- const rateReviewByKey=useMemo(()=>{const m=new Map<string,any>();for(const e of usageAnalysis.entries)m.set(normalizeRef(e.bom)+'|'+normalizeRef(e.part),e);return m},[usageAnalysis]);
+ const rateReviewByKey=useMemo(()=>{
+  const m=new Map<string,any>();
+  const source=bulkBomRows.length?bulkBomRows:rows.filter(r=>r.module==='bom');
+  for(const r of source){
+   const d=r.details||{};
+   const bom=String(d['Master BOM']||d.rootBOMId||d['Root BOM ID']||d.BOM||r.title||'');
+   const part=String(d['Part number']||d.itemid||d.ITEM||'');
+   const key=normalizeRef(bom)+'|'+normalizeRef(part);
+   if(!key.replace('|',''))continue;
+   const rate=Number(d['Exchange rate']??d.BRE_EXCHANGERATE);
+   const fg=Number(d['FG Produced (2026)']??0);
+   const usage=Number(d['Real Usage (2026)']??0);
+   const usagePerFg=Number.isFinite(Number(d['Real Usage / FG']))&&String(d['Real Usage / FG']??'').trim()!==''?Number(d['Real Usage / FG']):(fg>0?usage/fg:0);
+   const parent=String(d['Parent BOM']||d.parentbomid||'');
+   const familyCode=String(d.salesitemid||'').slice(0,3);
+   const minimumFg=familyCode==='01-'||familyCode==='02-'?100:familyCode==='08-'?50:familyCode==='04-'?5:Infinity;
+   const workCentre=String(d['Work centre']||d.BRE_WRKCTRID||'');
+   const accuracy=String(d['Accuracy Result (±5%)']||'').toUpperCase();
+   let status='REVIEW';
+   if(parent.toUpperCase().includes('-PL')||!(fg>0)||fg<minimumFg)status='';
+   else if(workCentre==='AA'&&rate===100)status='KEEP';
+   else if(accuracy==='OK')status='KEEP';
+   else if(!Number.isFinite(rate)||rate<0||!Number.isFinite(usagePerFg)||usagePerFg<0)status='REVIEW';
+   else if(usagePerFg>rate/100*1.05)status='INCREASE';
+   else if(usagePerFg<rate/100*0.95)status='DECREASE';
+   else status='KEEP';
+   m.set(key,{rateUpdateStatus:status,suggestedNewRate:status==='INCREASE'||status==='DECREASE'?usagePerFg*100:null,fullYearFg:fg,fullYearUsage:usage,fullYearUsagePerFg:usagePerFg,sourceComment:String(d['BOM Rate Review Comment']||'')});
+  }
+  for(const e of usageAnalysis.entries){const key=normalizeRef(e.bom)+'|'+normalizeRef(e.part);if(!m.has(key))m.set(key,e);}
+  return m;
+ },[bulkBomRows,rows,usageAnalysis]);
   const bomLineSummary=useMemo(()=>{
   const source=bulkBomRows.length?bulkBomRows:rows.filter(r=>r.module==='bom');
   const grouped:Record<string,{line:string;boms:Set<string>;blocked:Set<string>;running:Set<string>;newBoms:Set<string>;lines:number;accuracyTotal:number;accuracyOk:number}>={};
@@ -306,7 +336,7 @@ suppliers:{'Supplier':'Example Supplier Ltd','Supplier code':'SUP-001','Supplier
  const qty=Number(pick('Quantity','Actual usage','Actual consumption')||0);
  const bomRef=pick('OE Nbr','BOM','BOM reference','BOM Ref','Master BOM');
  const productGroup=String(pick('Product Group','Product group')||'');
- const productLine=(()=>{const x=(productGroup+' '+String(pick('Dashboard Production Line','Production line')||'')).toLowerCase();if(x.includes('starter'))return 'Starters';if(x.includes('alternator')||x.includes('alt'))return 'Alternators';if(x.includes('egr'))return 'EGR';if(x.includes('psp')||x.includes('pump'))return 'PSP';return String(pick('Dashboard Production Line','Production line')||'Unassigned')})();
+ const productLine=(()=>{const x=(productGroup+' '+String(pick('Dashboard Production Line','Production line')||'')+' '+String(pick('Product Subgroup','Product subgroup')||'')).toLowerCase();if(x.includes('starter')||x.includes('sp_st'))return 'Starters';if(x.includes('alternator')||x.includes('alt')||x.includes('sp_al'))return 'Alternators';if(x.includes('egr')||x.includes('sp_egr'))return 'EGR';if(x.includes('psp')||x.includes('pump')||x.includes('sp_sp'))return 'PSP';return String(pick('Dashboard Production Line','Production line')||'Unassigned')})();
  Object.assign(details,{
  'Production date':physicalDate,'Physical date':physicalDate,'Production order':order,'Number':order,
  'Part number':item,'Item number':item,'BOM':bomRef,'OE Nbr':bomRef,
@@ -394,7 +424,7 @@ suppliers:{'Supplier':'Example Supplier Ltd','Supplier code':'SUP-001','Supplier
       company_id:company.company_id,line_key:lineKey,physical_date:date||null,production_order:order,item_number:item,bom_reference:bom,
       quantity:Number(pick(d,['Quantity','Actual usage','Actual consumption']))||0,fg:Number(pick(d,['FG','Number of pieces']))||0,
       product_group:String(pick(d,['Product Group','Product group'])||''),
-      production_line:String(pick(d,['Dashboard Production Line','Production line','Product Group','Product group'])||''),
+      production_line:String(pick(d,['Production line','Dashboard Production Line'])||''),
       source_payload:d,source_hash:hash(source)
      };
     });
