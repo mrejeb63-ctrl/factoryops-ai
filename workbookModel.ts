@@ -88,7 +88,7 @@ export function calculateWorkbookAccuracy(
       else if(rate===0)status='NOK - rate 0, usage above 0.05/FG';
       else status='NOK - usage above BOM +5%';
       entries.push({
-        id:monthBom+'|'+itemNorm,bom:String(b.title||bomNorm),part:item,line:line==='Unassigned'?familyOf(pick(d,['Production line','productionline']),pick(d,['Product group','PRODUCTGROUPID'])):line,
+        id:monthBom+'|'+itemNorm,bom:String(pick(d,['Master BOM','rootBOMId','Root BOM ID','BOM','salesitemid'])||b.title||bomNorm),part:item,line:line==='Unassigned'?familyOf(pick(d,['Production line','productionline']),pick(d,['Product group','PRODUCTGROUPID'])):line,
         date:month+'-01',year:month.slice(0,4),monthNo:Number(month.slice(5,7)),month,pieces:fg,bomQty:number(pick(d,['Quantity','BRE_FULLBOMQTY'])),
         exchange:rateRaw,rate,actual:used,issued:usageForLine?.issued||0,returned:usageForLine?.returned||0,
         usedPerFg,estimated:rate*fg,variance:used-rate*fg,withinTolerance:within,eligible,fgEligible,excludedReason,upper,lower,ok,status,
