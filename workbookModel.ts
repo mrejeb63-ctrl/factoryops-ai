@@ -18,9 +18,9 @@ export function calculateWorkbookAccuracy(
 ){
   const bomRows=rows.filter(r=>r.module==='bom');
   const usageRows=rows.filter(r=>r.module==='production');
-  const bomKey=(r:WorkbookRec)=>norm(pick(r.details||{},['Master BOM','rootBOMId','Root BOM ID','BOM','salesitemid'])||r.title,normalizeRef);
+  const bomAliases=(r:WorkbookRec)=>[...new Set(['Master BOM','rootBOMId','Root BOM ID','BOM','salesitemid','salesitemsearchname'].map(k=>norm(pick(r.details||{},[k]),normalizeRef)).filter(Boolean))];
   const bomByKey=new Map<string,WorkbookRec[]>();
-  for(const b of bomRows){const key=bomKey(b);if(key){const arr=bomByKey.get(key)||[];arr.push(b);bomByKey.set(key,arr);}}
+  for(const b of bomRows){for(const key of bomAliases(b)){const arr=bomByKey.get(key)||[];if(!arr.some(x=>x.id===b.id))arr.push(b);bomByKey.set(key,arr);}}
   const orderFg=new Map<string,number>();
   const usageAgg=new Map<string,{issued:number;returned:number;month:string;bom:string;item:string;order:string;isCore:boolean}>();
   const unmatched:any[]=[];
@@ -92,6 +92,8 @@ export function calculateWorkbookAccuracy(
         date:month+'-01',year:month.slice(0,4),monthNo:Number(month.slice(5,7)),month,pieces:fg,bomQty:number(pick(d,['Quantity','BRE_FULLBOMQTY'])),
         exchange:rateRaw,rate,actual:used,issued:usageForLine?.issued||0,returned:usageForLine?.returned||0,
         usedPerFg,estimated:rate*fg,variance:used-rate*fg,withinTolerance:within,eligible,fgEligible,excludedReason,upper,lower,ok,status,
+        rateUpdateStatus:!Number.isFinite(rateRaw)||rateRaw<0?'REVIEW':(used===0||!fg||Math.abs(usedPerFg-rate)<=Math.max(0.05,rate*0.05)?'KEEP':usedPerFg>rate*1.05?'INCREASE':usedPerFg<rate*0.95?'DECREASE':'KEEP'),
+        suggestedNewRate:fg>0?usedPerFg*100:rateRaw,
         hasActual:used>0,unit:String(pick(d,['Unit','UNITID'])),costAvailable:number(d.PRICE)>0,unitPrice:number(d.PRICE),currency:String(d.Currency||'Unspecified'),
         plannedCost:number(d.PRICE)>0?rate*fg*number(d.PRICE):null,actualCost:number(d.PRICE)>0?used*number(d.PRICE):null,
         costVariance:number(d.PRICE)>0?(used-rate*fg)*number(d.PRICE):null,type:eligible&&!within?'Risk':'On target',
