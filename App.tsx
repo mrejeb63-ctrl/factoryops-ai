@@ -53,6 +53,7 @@ export default function App(){
  async function loadRows(){if(!supabase||!company)return;const{data,error}=await supabase.from('records').select('*').eq('company_id',company.company_id).order('created_at',{ascending:false}).limit(2000);if(error)setSyncMsg(error.message);else setRows(data as Rec[]||[])}
  async function loadBulkRows(){
   if(!supabase||!company)return;
+  const db=supabase;
   const companyId=String(company.company_id||'');
   if(!companyId)return;
   setBulkLoading(true);
@@ -61,8 +62,8 @@ export default function App(){
    const bomColumns='id,line_key,bom,part_number,product_name,product_group,product_classification,sub_product_group,product_type,unit,production_status,quantity,exchange_rate,production_line,approval_status,validation_status,validation_date,master_bom,blocking_status,price,currency,source_payload';
    const usageColumns='id,line_key,physical_date,production_order,item_number,bom_reference,quantity,fg,product_group,production_line,source_payload';
    const [{count:bomExpected,error:bomCountError},{count:usageExpected,error:usageCountError}]=await Promise.all([
-    supabase.from('bom_lines').select('id',{count:'exact',head:true}).eq('company_id',companyId).eq('is_active',true),
-    supabase.from('usage_lines').select('id',{count:'exact',head:true}).eq('company_id',companyId)
+    db.from('bom_lines').select('id',{count:'exact',head:true}).eq('company_id',companyId).eq('is_active',true),
+    db.from('usage_lines').select('id',{count:'exact',head:true}).eq('company_id',companyId)
    ]);
    if(bomCountError)throw new Error('BOM count check failed: '+bomCountError.message+' ('+bomCountError.code+')');
    if(usageCountError)throw new Error('Usage count check failed: '+usageCountError.message+' ('+usageCountError.code+')');
@@ -71,10 +72,10 @@ export default function App(){
     let lastId='';
     const pageSize=500;
     for(let pageNo=0;pageNo<2000;pageNo++){
-     let query=supabase.from(table).select(columns).eq('company_id',companyId);
+     let query=db.from(table).select(columns).eq('company_id',companyId);
      if(activeOnly)query=query.eq('is_active',true);
      if(lastId)query=query.gt('id',lastId);
-     const {data,error}=await query.order('id',{ascending:true}).limit(pageSize);
+     const {data,error}=await (query as any).order('id',{ascending:true}).limit(pageSize);
      if(error)throw new Error(table+' page '+(pageNo+1)+' failed: '+error.message+' (code '+(error.code||'unknown')+')');
      const page=data||[];
      if(!page.length)break;
