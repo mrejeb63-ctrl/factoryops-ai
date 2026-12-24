@@ -407,7 +407,7 @@ suppliers:{'Supplier':'Example Supplier Ltd','Supplier code':'SUP-001','Supplier
   try{
    const hash=(value:string)=>{let h=2166136261;for(let i=0;i<value.length;i++){h^=value.charCodeAt(i);h=Math.imul(h,16777619);}return (h>>>0).toString(16).padStart(8,'0')};
    const pick=(d:Record<string,any>,keys:string[])=>{for(const k of keys){if(d[k]!==undefined&&d[k]!==null&&String(d[k]).trim()!=='')return d[k];}return ''};
-   const batchSize=500;
+   const batchSize=100;
    if(importModule==='bom'||importModule==='dashboard'){
     const occurrences=new Map<string,number>();
     const payload=imported.map((r,index)=>{
@@ -443,9 +443,9 @@ suppliers:{'Supplier':'Example Supplier Ltd','Supplier code':'SUP-001','Supplier
     for(let i=0;i<payload.length;i+=batchSize){
      const batch=payload.slice(i,i+batchSize);
      setSyncMsg('Synchronizing BOM master · '+Math.min(i+batch.length,payload.length).toLocaleString()+' / '+payload.length.toLocaleString()+' lines…');
-     const{data,error}=await supabase.from('bom_lines').upsert(batch,{onConflict:'company_id,line_key'}).select('id');
+     const{error}=await supabase.from('bom_lines').upsert(batch,{onConflict:'company_id,line_key'});
      if(error)throw new Error('BOM sync stopped at '+(i+1)+' / '+payload.length+': '+error.message);
-     added+=data?.length||batch.length;
+     added+=batch.length;
     }
     await loadBulkRows();
     setImportPreview(imported.slice(0,12));
