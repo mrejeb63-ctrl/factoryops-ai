@@ -153,6 +153,7 @@ create table if not exists public.bom_lines (
 create index if not exists bom_lines_company_bom_idx on public.bom_lines(company_id,bom);
 create index if not exists bom_lines_company_part_idx on public.bom_lines(company_id,part_number);
 create index if not exists bom_lines_company_active_idx on public.bom_lines(company_id,is_active);
+create index if not exists bom_lines_company_active_id_idx on public.bom_lines(company_id,is_active,id);
 create table if not exists public.bom_sync_runs (
  id uuid primary key default gen_random_uuid(),
  company_id uuid not null references public.companies(id) on delete cascade,
@@ -217,6 +218,7 @@ create table if not exists public.usage_lines (
  unique(company_id,line_key)
 );
 create index if not exists usage_lines_company_date_idx on public.usage_lines(company_id,physical_date);
+create index if not exists usage_lines_company_id_idx on public.usage_lines(company_id,id);
 create index if not exists usage_lines_company_bom_idx on public.usage_lines(company_id,bom_reference);
 create index if not exists usage_lines_company_item_idx on public.usage_lines(company_id,item_number);
 create index if not exists usage_lines_company_line_idx on public.usage_lines(company_id,production_line);
