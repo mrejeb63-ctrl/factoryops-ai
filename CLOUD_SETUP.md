@@ -87,7 +87,19 @@ Cloud mode is optional. If the two GitHub variables are absent, the application 
 FactoryOps AI currently has no in-app invitation/member administration, automated backup scheduler, or full audit-trail interface. These remain separate development items.
 
 
-## 8. AX BOM master workbook integration — planned connection
+## 8. High-volume workbook import — current application path
+
+The application stores the BOM master and Usage transactions separately from the small operational `records` table:
+- `bom_lines`: one row per BOM component line, including the complete original AX row in `source_payload`.
+- `usage_lines`: one row per Usage transaction, including all original Usage columns in `source_payload`.
+
+Before using the bulk import screens, run the latest complete `schema.sql` in Supabase SQL Editor. It is additive and creates the Usage table and its tenant-scoped access policies. The app imports in batches and reads the tables in pages. If an import is interrupted, repeat the same upload: rows are upserted by their generated source line key rather than blindly appended.
+
+Use **BOM Lines → Import BOM** for the refreshed AX BOM workbook and **Usage → Upload usage** for the monthly Usage workbook. Original source columns are preserved alongside normalized fields for calculations. Existing source rows absent from a later file are retained for review and are not automatically deleted.
+
+Large imports require a signed-in Supabase workspace. Browser-local mode is intended only for small test data and is not suitable for the full 332k-line BOM workbook.
+
+## 9. AX BOM master workbook integration — future Microsoft 365 connection
 
 The operational source is one final refreshed Excel table produced by AX through Power Query. Keep the existing workbook and query structure as the master source.
 
