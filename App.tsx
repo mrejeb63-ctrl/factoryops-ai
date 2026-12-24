@@ -89,7 +89,8 @@ export default function App(){
    const part=String(d['Part number']||d.itemid||d.ITEM||'');
    const key=normalizeRef(bom)+'|'+normalizeRef(part);
    if(!key.replace('|',''))continue;
-   const rate=Number(d['Exchange rate']??d.BRE_EXCHANGERATE);
+   const rateRaw=d['Exchange rate']??d.BRE_EXCHANGERATE;
+   const rate=Number(rateRaw);
    const fg=Number(d['FG Produced (2026)']??0);
    const usage=Number(d['Real Usage (2026)']??0);
    const usagePerFg=Number.isFinite(Number(d['Real Usage / FG']))&&String(d['Real Usage / FG']??'').trim()!==''?Number(d['Real Usage / FG']):(fg>0?usage/fg:0);
@@ -100,9 +101,9 @@ export default function App(){
    const accuracy=String(d['Accuracy Result (±5%)']||'').toUpperCase();
    let status='REVIEW';
    if(parent.toUpperCase().includes('-PL')||!(fg>0)||fg<minimumFg)status='';
+   else if(String(rateRaw??'').trim()===''||!Number.isFinite(rate)||rate<0||!Number.isFinite(usagePerFg)||usagePerFg<0)status='REVIEW';
    else if(workCentre==='AA'&&rate===100)status='KEEP';
    else if(accuracy==='OK')status='KEEP';
-   else if(!Number.isFinite(rate)||rate<0||!Number.isFinite(usagePerFg)||usagePerFg<0)status='REVIEW';
    else if(usagePerFg>rate/100*1.05)status='INCREASE';
    else if(usagePerFg<rate/100*0.95)status='DECREASE';
    else status='KEEP';
