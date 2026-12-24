@@ -196,3 +196,41 @@ create policy "Operators can create BOM sync runs" on public.bom_sync_runs
 create policy "Operators can update BOM sync runs" on public.bom_sync_runs
  for update to authenticated using(exists(select 1 from public.company_members m where m.company_id=bom_sync_runs.company_id and m.user_id=auth.uid() and m.role in ('admin','manager','operator')))
  with check(exists(select 1 from public.company_members m where m.company_id=bom_sync_runs.company_id and m.user_id=auth.uid() and m.role in ('admin','manager','operator')));
+
+
+-- High-volume monthly production usage imports. Keep full source rows for workbook parity.
+create table if not exists public.usage_lines (
+ id uuid primary key default gen_random_uuid(),
+ company_id uuid not null references public.companies(id) on delete cascade,
+ line_key text not null,
+ physical_date date,
+ production_order text not null default '',
+ item_number text not null default '',
+ bom_reference text not null default '',
+ quantity numeric not null default 0,
+ fg numeric not null default 0,
+ product_group text not null default '',
+ production_line text not null default '',
+ source_payload jsonb not null default '{}'::jsonb,
+ source_hash text not null default '',
+ imported_at timestamptz not null default now(),
+ unique(company_id,line_key)
+);
+create index if not exists usage_lines_company_date_idx on public.usage_lines(company_id,physical_date);
+create index if not exists usage_lines_company_bom_idx on public.usage_lines(company_id,bom_reference);
+create index if not exists usage_lines_company_item_idx on public.usage_lines(company_id,item_number);
+create index if not exists usage_lines_company_line_idx on public.usage_lines(company_id,production_line);
+alter table public.usage_lines enable row level security;
+drop policy if exists "Members can read usage lines" on public.usage_lines;
+drop policy if exists "Operators can insert usage lines" on public.usage_lines;
+drop policy if exists "Operators can update usage lines" on public.usage_lines;
+drop policy if exists "Managers can delete usage lines" on public.usage_lines;
+create policy "Members can read usage lines" on public.usage_lines
+ for select to authenticated using(public.is_company_member(company_id));
+create policy "Operators can insert usage lines" on public.usage_lines
+ for insert to authenticated with check(exists(select 1 from public.company_members m where m.company_id=usage_lines.company_id and m.user_id=auth.uid() and m.role in ('admin','manager','operator')));
+create policy "Operators can update usage lines" on public.usage_lines
+ for update to authenticated using(exists(select 1 from public.company_members m where m.company_id=usage_lines.company_id and m.user_id=auth.uid() and m.role in ('admin','manager','operator')))
+ with check(exists(select 1 from public.company_members m where m.company_id=usage_lines.company_id and m.user_id=auth.uid() and m.role in ('admin','manager','operator')));
+create policy "Managers can delete usage lines" on public.usage_lines
+ for delete to authenticated using(exists(select 1 from public.company_members m where m.company_id=usage_lines.company_id and m.user_id=auth.uid() and m.role in ('admin','manager')));
