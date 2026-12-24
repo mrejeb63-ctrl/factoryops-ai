@@ -64,7 +64,7 @@ export function calculateWorkbookAccuracy(
       const cores=String(pick(d,['Cores / RM','Cores/RM','RMBA'])).toLowerCase();
       let excludedReason='';
       const usageForLine=usageAgg.get(month+'|'+bomNorm+'|'+itemNorm);
-      if(parent.toUpperCase().endsWith('-PL')||item.toUpperCase().endsWith('-PL')) excludedReason='Excluded: -PL parent';
+      if(parent.toUpperCase().includes('-PL')) excludedReason='Excluded: -PL parent';
       else if(item.toUpperCase().endsWith('_ERT')) excludedReason='Excluded: *_ERT item';
       else if(item.toUpperCase().endsWith('R')) excludedReason='Excluded: *R item';
       else if(usageForLine?.isCore||subgroup.toLowerCase()==='core'||name.includes('core')||cores==='core'||cores==='yes'||cores==='true'||cores==='1') excludedReason='Excluded: core';
