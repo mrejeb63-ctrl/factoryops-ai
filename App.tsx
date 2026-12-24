@@ -48,9 +48,9 @@ export default function App(){
  useEffect(()=>{localStorage.setItem('fo-lang',lang);document.documentElement.dir=rtl?'rtl':'ltr';document.documentElement.lang=lang},[lang,rtl]);
  useEffect(()=>{if(!supabase){setSession(null);return;}let active=true;supabase.auth.getSession().then(({data})=>{if(active)setSession(data.session)});const{data:{subscription}}=supabase.auth.onAuthStateChange((_e,s)=>setSession(s));return()=>{active=false;subscription.unsubscribe()}},[supabase]);
  useEffect(()=>{if(!session){setCompany(null);setMemberships([]);return;}loadCompany()},[session]);
- useEffect(()=>{if(configured&&session&&company){loadRows();loadBulkRows();return;}setBulkBomRows([]);setBulkUsageRows([]);try{setRows(JSON.parse(localStorage.getItem(localKey)||'[]'))}catch{setRows([])}},[configured,session,company]);
+ useEffect(()=>{if(configured&&session&&company){loadBulkRows();return;}setBulkBomRows([]);setBulkUsageRows([]);try{setRows(JSON.parse(localStorage.getItem(localKey)||'[]'))}catch{setRows([])}},[configured,session,company]);
  async function loadCompany(preferredCompanyId?:string){if(!supabase||!session)return;const{data,error}=await supabase.from('company_members').select('company_id,role,companies(id,name)').eq('user_id',session.user.id);if(error){setSyncMsg(error.message);return;}const list=data||[];setMemberships(list);if(list.length){const active=list.find((m:any)=>m.company_id===preferredCompanyId)||list.find((m:any)=>m.company_id===company?.company_id)||list[0];setCompany(active);setCompanyName((active as any).companies?.name||'My Factory')}else setCompany(null)}
- async function loadRows(){if(!supabase||!company)return;const{data,error}=await supabase.from('records').select('*').eq('company_id',company.company_id).order('created_at',{ascending:false}).limit(2000);if(error)setSyncMsg(error.message);else setRows(data as Rec[]||[])}
+ async function loadRows(){setRows([...bulkBomRows,...bulkUsageRows])}
  async function loadBulkRows(){
   if(!supabase||!company)return;
   const db=supabase;
@@ -90,6 +90,7 @@ export default function App(){
    const usageRec:Rec[]=usage.map((x:any)=>({id:x.id,module:'production',title:String(x.production_order||x.bom_reference||''),status:'Imported',record_date:String(x.physical_date||'').slice(0,10),value:Number(x.quantity)||0,notes:'',details:{...(x.source_payload||{}),'_physicalDateNormalized':x.physical_date,'Production order':x.production_order,'Item number':x.item_number,'Part number':x.item_number,'OE Nbr':x.bom_reference,BOM:x.bom_reference,Quantity:x.quantity,FG:x.fg,'Number of pieces':x.fg,'Product Group':x.product_group,'Production line':x.production_line}}));
    setBulkBomRows(bomRec);
    setBulkUsageRows(usageRec);
+   setRows([...bomRec,...usageRec]);
    setSyncMsg('Workbook data loaded · '+bomRec.length.toLocaleString()+' BOM lines · '+usageRec.length.toLocaleString()+' Usage rows.');
   }catch(e:any){
    setBulkBomRows([]);
