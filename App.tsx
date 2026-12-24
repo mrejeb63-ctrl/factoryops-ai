@@ -64,7 +64,7 @@ export default function App(){
    const fetchAllById=async(table:'bom_lines'|'usage_lines',columns:string,activeOnly:boolean,expected:number|null)=>{
     const collected:any[]=[];
     let lastId='';
-    const pageSize=100;
+    const pageSize=25;
     for(let pageNo=0;pageNo<10000;pageNo++){
      let query=db.from(table).select(columns).eq('company_id',companyId);
      if(activeOnly)query=query.eq('is_active',true);
