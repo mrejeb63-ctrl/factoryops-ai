@@ -22,7 +22,7 @@ export function calculateWorkbookAccuracy(
   const bomByKey=new Map<string,WorkbookRec[]>();
   for(const b of bomRows){const key=bomKey(b);if(key){const arr=bomByKey.get(key)||[];arr.push(b);bomByKey.set(key,arr);}}
   const orderFg=new Map<string,number>();
-  const usageAgg=new Map<string,{issued:number;returned:number;month:string;bom:string;item:string;order:string}>();
+  const usageAgg=new Map<string,{issued:number;returned:number;month:string;bom:string;item:string;order:string;isCore:boolean}>();
   const unmatched:any[]=[];
   for(const p of usageRows){
     const d=p.details||{};
@@ -35,7 +35,8 @@ export function calculateWorkbookAccuracy(
     if(month&&bomNorm&&orderNorm&&fg>0){const key=month+'|'+bomNorm+'|'+orderNorm;orderFg.set(key,Math.max(orderFg.get(key)||0,fg));}
     if(!month||!bomNorm||!itemNorm){unmatched.push({id:p.id,title:p.title,reference:[bom,item].filter(Boolean).join(' / ')||'Missing OE Nbr or Item number',reason:'Usage row is missing date, BOM reference or item number'});continue;}
     const key=month+'|'+bomNorm+'|'+itemNorm;
-    const agg=usageAgg.get(key)||{issued:0,returned:0,month,bom,item,order};
+    const agg=usageAgg.get(key)||{issued:0,returned:0,month,bom,item,order,isCore:false};
+    if(String(pick(d,['Cores / RM','Cores/RM'])).trim().toLowerCase()==='core')agg.isCore=true;
     const q=number(pick(d,['Quantity','Actual usage','Actual consumption']));
     if(q<0)agg.issued+=Math.abs(q);else if(q>0)agg.returned+=q;
     usageAgg.set(key,agg);
@@ -62,10 +63,11 @@ export function calculateWorkbookAccuracy(
       const name=String(pick(d,['Product name','NAME'])).toLowerCase();
       const cores=String(pick(d,['Cores / RM','Cores/RM','RMBA'])).toLowerCase();
       let excludedReason='';
-      if(parent.toUpperCase().endsWith('-PL')) excludedReason='Parent BOM -PL';
-      else if(item.toUpperCase().endsWith('_ERT')) excludedReason='Item _ERT';
-      else if(item.toUpperCase().endsWith('R')) excludedReason='Item ending R';
-      else if(subgroup.includes('core')||name.includes('core')||cores==='yes'||cores==='true'||cores==='1') excludedReason='Core item';
+      const usageForLine=usageAgg.get(month+'|'+bomNorm+'|'+itemNorm);
+      if(parent.toUpperCase().endsWith('-PL')||item.toUpperCase().endsWith('-PL')) excludedReason='Excluded: -PL parent';
+      else if(item.toUpperCase().endsWith('_ERT')) excludedReason='Excluded: *_ERT item';
+      else if(item.toUpperCase().endsWith('R')) excludedReason='Excluded: *R item';
+      else if(usageForLine?.isCore||subgroup.toLowerCase()==='core'||name.includes('core')||cores==='core'||cores==='yes'||cores==='true'||cores==='1') excludedReason='Excluded: core';
       const rateRaw=number(pick(d,['Exchange rate','BRE_EXCHANGERATE']));
       const rate=rateRaw/100;
       const used=actualByKey.get(month+'|'+bomNorm+'|'+itemNorm)||0;
@@ -81,14 +83,14 @@ export function calculateWorkbookAccuracy(
       else if(rate===1)status='OK - 100% rate (any usage)';
       else if(used===0)status='OK - no usage (usage below BOM)';
       else if(rate===0&&usedPerFg<=0.05)status='OK - usage on rate 0 within +5% (0.05/FG)';
-      else if(usedPerFg<rate)status='OK - usage below BOM';
+      else if(usedPerFg<rate*0.95)status='OK - usage below BOM';
       else if(within)status='OK - within +/-5% of rate';
       else if(rate===0)status='NOK - rate 0, usage above 0.05/FG';
       else status='NOK - usage above BOM +5%';
       entries.push({
         id:monthBom+'|'+itemNorm,bom:String(b.title||bomNorm),part:item,line:line==='Unassigned'?familyOf(pick(d,['Production line','productionline']),pick(d,['Product group','PRODUCTGROUPID'])):line,
         date:month+'-01',year:month.slice(0,4),monthNo:Number(month.slice(5,7)),month,pieces:fg,bomQty:number(pick(d,['Quantity','BRE_FULLBOMQTY'])),
-        exchange:rateRaw,rate,actual:used,issued:usageAgg.get(month+'|'+bomNorm+'|'+itemNorm)?.issued||0,returned:usageAgg.get(month+'|'+bomNorm+'|'+itemNorm)?.returned||0,
+        exchange:rateRaw,rate,actual:used,issued:usageForLine?.issued||0,returned:usageForLine?.returned||0,
         usedPerFg,estimated:rate*fg,variance:used-rate*fg,withinTolerance:within,eligible,fgEligible,excludedReason,upper,lower,ok,status,
         hasActual:used>0,unit:String(pick(d,['Unit','UNITID'])),costAvailable:number(d.PRICE)>0,unitPrice:number(d.PRICE),currency:String(d.Currency||'Unspecified'),
         plannedCost:number(d.PRICE)>0?rate*fg*number(d.PRICE):null,actualCost:number(d.PRICE)>0?used*number(d.PRICE):null,
