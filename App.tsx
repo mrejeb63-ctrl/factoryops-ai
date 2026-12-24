@@ -321,32 +321,85 @@ suppliers:{'Supplier':'Example Supplier Ltd','Supplier code':'SUP-001','Supplier
  const title=String(d.title||d.Title||d.BOM||d['Action title']||d['Risk / Opportunity']||d['BOM / Part number']||details['Part number']||d.salesitemid||d.rootBOMId||d.itemid||d.Reference||'Imported row');const recordDate=normalizeExcelDate(d.record_date||d.Date||details['Production date']||details['Validation date']||new Date().toISOString().slice(0,10));
  return{id:uid(),module:importModule==='dashboard'?'bom':importModule,title,status:String(d.status||d.Status||((Number(d.rootApproved??d.parentApproved)===1||String(d['Approval status']||'').toLowerCase()==='approved')?'Approved':'New')),record_date:recordDate,value:Number(d.value||d.Value||0),notes:String(d.notes||d.Notes||d.salesitemsearchname||''),details};});
  if(!imported.length){setSyncMsg('No data rows found. Check that the first worksheet contains a header row followed by data.');return;}
- if(importModule==='bom'||importModule==='dashboard'){
+ if(importModule==='bom'||importModule==='dashboard'||importModule==='production'){
+  if(!configured||!session||!company||!supabase){setSyncMsg('Large workbook imports require a signed-in Supabase workspace. Sign in and select your company before importing.');return;}
   try{
-   let existing:Rec[]=[];
-   if(configured&&session&&company&&supabase){
-    for(let from=0;from<100000;from+=250){setSyncMsg('Preparing BOM synchronization · reading existing records '+(from+1)+'–'+(from+250)+'…');const{data,error}=await supabase.from('records').select('id,company_id,module,title,status,record_date,value,notes,details,created_at').eq('company_id',company.company_id).eq('module','bom').order('created_at',{ascending:true}).range(from,from+249);if(error)throw error;const page=(data||[]) as Rec[];existing.push(...page);if(page.length<250)break;}
-   }else existing=rows.filter(r=>r.module==='bom');
-   const identity=(r:Rec)=>{const d=r.details||{};const bom=normalizeRef(d.BOM||d.salesitemid||d['Master BOM']||d.rootBOMId);const part=normalizeRef(d['Part number']||d.itemid||r.title);const line=normalizeRef(d['Line number']||d.LINENUM||d.lineNum||d['BOM line']||'');const group=normalizeRef(d['Product group']||d.PRODUCTGROUPID||'');const axId=normalizeRef(d.recid||'');return [bom,part,line,group,axId].join('|');};
-   const canonical=(v:any):any=>Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.keys(v).sort().reduce((o:any,k)=>{o[k]=canonical(v[k]);return o;},{}):v;
-   const fingerprint=(r:Rec)=>JSON.stringify(canonical({title:r.title,status:r.status,record_date:r.record_date,value:r.value,notes:r.notes,details:r.details||{}}));
-   const byKey=new Map<string,Rec>();existing.forEach(r=>byKey.set(identity(r),r));
-   const toSave:Rec[]=[];let added=0,updated=0,unchanged=0,duplicates=0;const seen=new Set<string>();
-   for(const source of imported){const key=identity(source);if(seen.has(key)){duplicates++;continue;}seen.add(key);const prior=byKey.get(key);
-    if(!prior){toSave.push(source);added++;continue;}
-    const mergedDetails={...(source.details||{})};
-    ['Validation status','Validation date','Approval status','Blocking status'].forEach(k=>{if((mergedDetails[k]===undefined||mergedDetails[k]==='')&&prior.details?.[k]!==undefined)mergedDetails[k]=prior.details[k];});
-    const next:Rec={...source,id:prior.id,created_at:prior.created_at,details:mergedDetails};
-    if(fingerprint(next)===fingerprint(prior)){unchanged++;continue;}
-    toSave.push(next);updated++;
+   const hash=(value:string)=>{let h=2166136261;for(let i=0;i<value.length;i++){h^=value.charCodeAt(i);h=Math.imul(h,16777619);}return (h>>>0).toString(16).padStart(8,'0')};
+   const pick=(d:Record<string,any>,keys:string[])=>{for(const k of keys){if(d[k]!==undefined&&d[k]!==null&&String(d[k]).trim()!=='')return d[k];}return ''};
+   const batchSize=500;
+   if(importModule==='bom'||importModule==='dashboard'){
+    const occurrences=new Map<string,number>();
+    const payload=imported.map((r,index)=>{
+     const d=r.details||{};
+     const base=[pick(d,['DATAAREAID','Production Site']),pick(d,['parentbomid','Parent BOM']),pick(d,['itemid','ITEM','Part number']),pick(d,['LINENUM','Line number']),pick(d,['POSITION','Position']),pick(d,['ITEMBOMID']),pick(d,['AXC_ParentBOMRecId']),pick(d,['BOM','salesitemid','rootBOMId'])].map(v=>String(v??'').trim()).join('|');
+     const n=occurrences.get(base)||0;occurrences.set(base,n+1);
+     const lineKey=base+'|row:'+n;
+     const source=JSON.stringify(d);
+     return {
+      company_id:company.company_id,line_key:lineKey,module:String(pick(d,['Module'])||''),
+      bom:String(pick(d,['BOM','salesitemid','rootBOMId','Master BOM'])||''),
+      part_number:String(pick(d,['Part number','itemid','ITEM','Item number'])||''),
+      product_name:String(pick(d,['Product name','NAME','salesitemsearchname'])||''),
+      product_group:String(pick(d,['Product group','PRODUCTGROUPID'])||''),
+      product_classification:String(pick(d,['Product classification','BRE_ITEMCLASSIFICATION'])||''),
+      sub_product_group:String(pick(d,['Sub product group','SUBPRODUCTGROUPID'])||''),
+      product_type:String(pick(d,['Product type','BRE_ITEMCLASSIFICATION'])||''),
+      unit:String(pick(d,['Unit','UNITID'])||''),
+      production_status:String(pick(d,['Production status','parentActive'])||''),
+      quantity:Number(pick(d,['Quantity','BRE_FULLBOMQTY','BOMQTY']))||0,
+      exchange_rate:Number(pick(d,['Exchange rate','BRE_EXCHANGERATE']))||0,
+      production_line:String(pick(d,['Production line','productionline','BRE_WRKCTRID'])||''),
+      approval_status:String(pick(d,['Approval status','rootApproved','parentApproved'])||''),
+      validation_status:String(pick(d,['Validation status'])||''),
+      validation_date:normalizeExcelDate(pick(d,['Validation date']))||null,
+      master_bom:String(pick(d,['Master BOM','rootBOMId','Root BOM ID'])||''),
+      blocking_status:String(pick(d,['Blocking status','rootBlocked','parentBlocked'])||''),
+      price:Number(pick(d,['PRICE','Price']))||0,currency:String(pick(d,['Currency','CURRENCY'])||''),
+      source_payload:d,source_hash:hash(source),is_active:true,last_seen_at:new Date().toISOString()
+     };
+    });
+    let added=0,updated=0;
+    for(let i=0;i<payload.length;i+=batchSize){
+     const batch=payload.slice(i,i+batchSize);
+     setSyncMsg('Synchronizing BOM master · '+Math.min(i+batch.length,payload.length).toLocaleString()+' / '+payload.length.toLocaleString()+' lines…');
+     const{data,error}=await supabase.from('bom_lines').upsert(batch,{onConflict:'company_id,line_key'}).select('id');
+     if(error)throw new Error('BOM sync stopped at '+(i+1)+' / '+payload.length+': '+error.message);
+     added+=data?.length||batch.length;
+    }
+    await loadBulkRows();
+    setImportPreview(imported.slice(0,12));
+    setSyncMsg('BOM master synchronized · '+payload.length.toLocaleString()+' source lines processed. Original AX columns are preserved in source payload. Existing records absent from this file were not deleted.');
+   }else{
+    const occurrences=new Map<string,number>();
+    const payload=imported.map((r,index)=>{
+     const d=r.details||{};
+     const date=normalizeExcelDate(pick(d,['Physical date','Production date','Date'])||r.record_date);
+     const order=String(pick(d,['Number','Production order','Order number'])||r.title||'');
+     const item=String(pick(d,['Item number','Part number','Item'])||'');
+     const bom=String(pick(d,['OE Nbr','BOM','BOM reference','BOM Ref','Master BOM'])||'');
+     const base=[date,order,item,bom,String(pick(d,['Quantity','Actual usage']))].join('|');
+     const n=occurrences.get(base)||0;occurrences.set(base,n+1);
+     const lineKey=base+'|row:'+n;
+     const source=JSON.stringify(d);
+     return {
+      company_id:company.company_id,line_key:lineKey,physical_date:date||null,production_order:order,item_number:item,bom_reference:bom,
+      quantity:Number(pick(d,['Quantity','Actual usage','Actual consumption']))||0,fg:Number(pick(d,['FG','Number of pieces']))||0,
+      product_group:String(pick(d,['Product Group','Product group'])||''),
+      production_line:String(pick(d,['Dashboard Production Line','Production line','Product Group','Product group'])||''),
+      source_payload:d,source_hash:hash(source)
+     };
+    });
+    for(let i=0;i<payload.length;i+=batchSize){
+     const batch=payload.slice(i,i+batchSize);
+     setSyncMsg('Synchronizing Usage data · '+Math.min(i+batch.length,payload.length).toLocaleString()+' / '+payload.length.toLocaleString()+' rows…');
+     const{error}=await supabase.from('usage_lines').upsert(batch,{onConflict:'company_id,line_key'});
+     if(error)throw new Error('Usage sync stopped at '+(i+1)+' / '+payload.length+': '+error.message);
+    }
+    await loadBulkRows();
+    setImportPreview(imported.slice(0,12));
+    setSyncMsg('Usage data synchronized · '+payload.length.toLocaleString()+' source rows processed. All source columns are preserved.');
    }
-   if(configured&&session&&company&&supabase){
-    for(let i=0;i<toSave.length;i+=25){const batch=toSave.slice(i,i+25).map(r=>({...r,company_id:company.company_id}));setSyncMsg('Saving BOM records · '+Math.min(i+batch.length,toSave.length)+' / '+toSave.length+'…');const{error}=await supabase.from('records').upsert(batch,{onConflict:'id'});if(error)throw new Error('Database write failed at record '+(i+1)+' of '+toSave.length+' (batch '+(Math.floor(i/25)+1)+'): '+error.message);}
-    await loadRows();
-   }else if(toSave.length){const changed=new Map(toSave.map(r=>[r.id,r]));persistLocal([...rows.filter(r=>!changed.has(r.id)),...toSave]);}
-   setImportPreview(imported.slice(0,12));
-   setSyncMsg('BOM synchronization complete · '+added+' added · '+updated+' updated · '+unchanged+' unchanged · '+duplicates+' duplicate source rows skipped · '+blankRows+' blank rows skipped. Existing BOMs missing from this file were kept unchanged.');
-  }catch(e:any){setSyncMsg('BOM synchronization failed: '+(e?.message||'Unknown error'))}
+  }catch(e:any){setSyncMsg('Workbook synchronization failed: '+(e?.message||'Unknown error'))}
   return;
  }
  if(configured&&session&&company){for(let i=0;i<imported.length;i+=25){const batch=imported.slice(i,i+25).map(r=>({...r,company_id:company.company_id}));setSyncMsg('Importing records · '+Math.min(i+batch.length,imported.length)+' / '+imported.length+'…');const{error}=await supabase!.from('records').insert(batch);if(error){setSyncMsg('Import failed at record '+(i+1)+' of '+imported.length+': '+error.message);return;}}await loadRows()}else persistLocal([...imported,...rows]);setImportPreview(imported.slice(0,12));setSyncMsg('Imported '+imported.length+' records; skipped '+blankRows+' blank rows. The first records are shown above the module dashboard.');}const nav=(m:Mod)=>{setMod(m);setMobile(false);setQuery('')};
