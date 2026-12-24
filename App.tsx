@@ -92,8 +92,8 @@ export default function App(){
    const blocked=String(d['Blocking status']??'').toLowerCase();
    if(blocked==='blocked'||blocked==='1'||blocked==='true')if(bom)g.blocked.add(bom);
    const status=String(d['Production status']??'').toLowerCase();
-   if(status==='running'||status==='run'||status==='active'||status==='1')if(bom)g.running.add(bom);
-   else if(status==='new'||status==='0'||status==='inactive')if(bom)g.newBoms.add(bom);
+   if(status==='running'||status==='run'||status==='active'||status==='1'){if(bom)g.running.add(bom);}
+   else if(status==='new'||status==='0'||status==='inactive'){if(bom)g.newBoms.add(bom);}
   });
   return Object.values(grouped).map(g=>({line:g.line,total:g.boms.size,blocked:g.blocked.size,running:g.running.size,newBoms:g.newBoms.size,componentLines:g.lines})).sort((a,b)=>a.line.localeCompare(b.line));
  },[rows]);
