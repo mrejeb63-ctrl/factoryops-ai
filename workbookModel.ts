@@ -78,8 +78,8 @@ export function calculateWorkbookAccuracy(
       const within=rate===1||usedPerFg<=upper+1e-9;
       const ok=eligible&&within;
       let status='';
-      if(!fgEligible)status='Not eligible (FG below required)';
-      else if(excludedReason)status='Excluded - '+excludedReason;
+      if(excludedReason)status=excludedReason;
+      else if(!fgEligible)status='Not eligible (FG below required)';
       else if(rate===1)status='OK - 100% rate (any usage)';
       else if(used===0)status='OK - no usage (usage below BOM)';
       else if(rate===0&&usedPerFg<=0.05)status='OK - usage on rate 0 within +5% (0.05/FG)';
