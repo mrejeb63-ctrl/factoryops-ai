@@ -64,8 +64,8 @@ export default function App(){
    const fetchAllById=async(table:'bom_lines'|'usage_lines',columns:string,activeOnly:boolean,expected:number|null)=>{
     const collected:any[]=[];
     let lastId='';
-    const pageSize=500;
-    for(let pageNo=0;pageNo<2000;pageNo++){
+    const pageSize=100;
+    for(let pageNo=0;pageNo<10000;pageNo++){
      let query=db.from(table).select(columns).eq('company_id',companyId);
      if(activeOnly)query=query.eq('is_active',true);
      if(lastId)query=query.gt('id',lastId);
@@ -77,15 +77,13 @@ export default function App(){
      lastId=String(page[page.length-1].id||'');
      if(!lastId)throw new Error(table+' pagination stopped because the last row has no ID');
      if(page.length<pageSize)break;
-     if(pageNo===1999)throw new Error(table+' exceeded the 1,000,000-row safety limit');
+     if(pageNo===9999)throw new Error(table+' exceeded the 1,000,000-row safety limit');
     }
     if(expected!==null&&collected.length!==expected)throw new Error(table+' returned '+collected.length.toLocaleString()+' rows but the database count is '+expected.toLocaleString()+'. Check API row limits or RLS.');
     return collected;
    };
-   const [bom,usage]=await Promise.all([
-    fetchAllById('bom_lines',bomColumns,true,null),
-    fetchAllById('usage_lines',usageColumns,false,null)
-   ]);
+   const bom=await fetchAllById('bom_lines',bomColumns,true,null);
+   const usage=await fetchAllById('usage_lines',usageColumns,false,null);
    bom.sort((a:any,b:any)=>Number(a.source_payload?._sourceRow||0)-Number(b.source_payload?._sourceRow||0));
    usage.sort((a:any,b:any)=>Number(a.source_payload?._sourceRow||0)-Number(b.source_payload?._sourceRow||0));
    const bomRec:Rec[]=bom.map((x:any)=>({id:x.id,module:'bom',title:String(x.bom||x.master_bom||x.part_number||''),status:x.approval_status||'New',record_date:String(x.validation_date||'2026-01-01').slice(0,10),value:Number(x.quantity)||0,notes:'',details:{...(x.source_payload||{}),BOM:x.bom,'Part number':x.part_number,'Product name':x.product_name,'Product group':x.product_group,'Product classification':x.product_classification,'Sub product group':x.sub_product_group,'Product type':x.product_type,Unit:x.unit,'Production status':x.production_status,Quantity:x.quantity,'Exchange rate':x.exchange_rate,'Production line':x.production_line,'Approval status':x.approval_status,'Validation status':x.validation_status,'Validation date':x.validation_date,'Master BOM':x.master_bom,'Blocking status':x.blocking_status,PRICE:x.price,Currency:x.currency,'Line key':x.line_key}}));
