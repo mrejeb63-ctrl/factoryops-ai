@@ -61,20 +61,6 @@ export default function App(){
   try{
    const bomColumns='id,line_key,bom,part_number,product_name,product_group,product_classification,sub_product_group,product_type,unit,production_status,quantity,exchange_rate,production_line,approval_status,validation_status,validation_date,master_bom,blocking_status,price,currency,source_payload';
    const usageColumns='id,line_key,physical_date,production_order,item_number,bom_reference,quantity,fg,product_group,production_line,source_payload';
-   const [{count:bomExpected,error:bomCountError},{count:usageExpected,error:usageCountError}]=await Promise.all([
-    db.from('bom_lines').select('id',{count:'exact',head:true}).eq('company_id',companyId).eq('is_active',true),
-    db.from('usage_lines').select('id',{count:'exact',head:true}).eq('company_id',companyId)
-   ]);
-   const describeDbError=(err:any)=>{
-    if(!err)return 'Unknown database error';
-    if(typeof err==='string')return err;
-    const fields=['message','details','hint','code','status','statusCode','error'].map(k=>err?.[k]===undefined||err?.[k]===null?'':k+'='+String(err[k])).filter(Boolean);
-    if(fields.length)return fields.join(' | ');
-    try{const serialized=JSON.stringify(err);if(serialized&&serialized!=='{}')return serialized}catch{}
-    return String(err);
-   };
-   if(bomCountError)throw new Error('BOM count check failed: '+describeDbError(bomCountError));
-   if(usageCountError)throw new Error('Usage count check failed: '+describeDbError(usageCountError));
    const fetchAllById=async(table:'bom_lines'|'usage_lines',columns:string,activeOnly:boolean,expected:number|null)=>{
     const collected:any[]=[];
     let lastId='';
@@ -97,8 +83,8 @@ export default function App(){
     return collected;
    };
    const [bom,usage]=await Promise.all([
-    fetchAllById('bom_lines',bomColumns,true,bomExpected),
-    fetchAllById('usage_lines',usageColumns,false,usageExpected)
+    fetchAllById('bom_lines',bomColumns,true,null),
+    fetchAllById('usage_lines',usageColumns,false,null)
    ]);
    bom.sort((a:any,b:any)=>Number(a.source_payload?._sourceRow||0)-Number(b.source_payload?._sourceRow||0));
    usage.sort((a:any,b:any)=>Number(a.source_payload?._sourceRow||0)-Number(b.source_payload?._sourceRow||0));
@@ -106,7 +92,7 @@ export default function App(){
    const usageRec:Rec[]=usage.map((x:any)=>({id:x.id,module:'production',title:String(x.production_order||x.bom_reference||''),status:'Imported',record_date:String(x.physical_date||'').slice(0,10),value:Number(x.quantity)||0,notes:'',details:{...(x.source_payload||{}),'_physicalDateNormalized':x.physical_date,'Production order':x.production_order,'Item number':x.item_number,'Part number':x.item_number,'OE Nbr':x.bom_reference,BOM:x.bom_reference,Quantity:x.quantity,FG:x.fg,'Number of pieces':x.fg,'Product Group':x.product_group,'Production line':x.production_line}}));
    setBulkBomRows(bomRec);
    setBulkUsageRows(usageRec);
-   setSyncMsg('Workbook data loaded · '+bomRec.length.toLocaleString()+' / '+Number(bomExpected||0).toLocaleString()+' BOM lines · '+usageRec.length.toLocaleString()+' / '+Number(usageExpected||0).toLocaleString()+' Usage rows.');
+   setSyncMsg('Workbook data loaded · '+bomRec.length.toLocaleString()+' BOM lines · '+usageRec.length.toLocaleString()+' Usage rows.');
   }catch(e:any){
    setBulkBomRows([]);
    setBulkUsageRows([]);
