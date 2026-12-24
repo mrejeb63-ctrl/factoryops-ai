@@ -219,6 +219,8 @@ suppliers:{'Supplier':'Example Supplier Ltd','Supplier code':'SUP-001','Supplier
 }
  async function importExcel(file:File,targetModule:Mod=mod){const importModule=targetModule;if(!canWrite){setSyncMsg('Your workspace role is read-only. Contact an administrator for import access.');return;}const XLSX=await getXLSX();const buf=await file.arrayBuffer();let wb:any=XLSX.read(new Uint8Array(buf),{type:'array',cellDates:false,dense:false,bookSheets:false,bookProps:false});if(!wb?.Sheets||!Array.isArray(wb?.SheetNames)||wb.SheetNames.some((n:string)=>!wb.Sheets?.[n])){const retry:any=XLSX.read(new Uint8Array(buf),{type:'array',cellDates:false,dense:true,WTF:true});if(retry?.Sheets&&Array.isArray(retry?.SheetNames)&&retry.SheetNames.some((n:string)=>retry.Sheets?.[n]))wb=retry;}
  const headerHints=['dataareaid','salesitemid','salesitemsearchname','rootbomid','rootapproved','rootblocked','parentbomid','parentactive','parentapproved','parentblocked','itemid','name','searchname','bre_itemclassification','productgroupid','subproductgroupid','bre_exchangerate','bre_fullbomqty','bomlevel','scrapvar','bre_wrkctrid','bre_mes_regenerated','recid','productionline','axc_parentbomrecid','axc_sparealternative','axc_itempriority','position','linenum','itembomid','bomqty','todate','unitid','inventdimid','bom','part number','product group','product name','quantity','production line','module','price','currency'];
+ const usageHeaderHints=['physicaldate','number','itemnumber','quantity','o enbr','oenbr','productgroup','physicalcostamount','warehous e','warehouse','batchnumber','financialcostamount','adjustment','issuestatus','receiptstatus','reference','type','stockdate','financialdate','coresrm','rmba','prodname','productsubgroup','fg'];
+ const bomHeaderHints=['dataareaid','salesitemid','salesitemsearchname','parentbomid','parentactive','parentapproved','parentblocked','itemid','name','subproductgroupid','bre_exchangerate','bre_fullbomqty','bomlevel','scrapvar','bre_wrkctrid','productionline','axc_parentbomrecid','axc_sparealternative','axc_itempriority','position','linenum','itembomid','bomqty','unitid'];
  const normalizeHeader=(value:any)=>String(value??'').trim().toLowerCase().replace(/[^a-z0-9]/g,'');
  const sheetMatrices:Record<string,any[][]>={};const sheetRanges:Record<string,string>={};const sheetDiagnostics:Record<string,string>={};
  const readSheetMatrix=(ws:any)=>{
@@ -267,8 +269,14 @@ suppliers:{'Supplier':'Example Supplier Ltd','Supplier code':'SUP-001','Supplier
    const cells=(matrix[ri]||[]).map((v:any)=>String(v??'').trim());const nonempty=cells.filter((v:string)=>v!=='');
    if(nonempty.length<2)continue;
    const normalized=nonempty.map(normalizeHeader);
-   const hintScore=normalized.reduce((n:number,v:string)=>n+(headerHints.some(h=>normalizeHeader(h)===v)?1:0),0);
-   const score=hintScore*100+Math.min(nonempty.length,40)+(matrix.length-ri>1?5:0);
+   const targetHints=importModule==='production'?usageHeaderHints:bomHeaderHints;
+   const targetScore=normalized.reduce((n:number,v:string)=>n+(targetHints.some(h=>normalizeHeader(h)===v)?1:0),0);
+   const generalScore=normalized.reduce((n:number,v:string)=>n+(headerHints.some(h=>normalizeHeader(h)===v)?1:0),0);
+   const sheetNameLower=sheetName.toLowerCase();
+   const sheetBonus=importModule==='production'
+    ?(sheetNameLower.includes('usage')?600:sheetNameLower.includes('accuracy logical')?250:0)
+    :(sheetNameLower==='bom'||sheetNameLower.startsWith('bom ')?600:0);
+   const score=targetScore*1000+generalScore*10+Math.min(nonempty.length,40)+sheetBonus+(matrix.length-ri>1?5:0);
    if(score>bestScore){bestScore=score;selectedSheet=sheetName;selectedHeader=ri;}
   }
   const nonemptyRows=matrix.filter((row:any[])=>row&&row.some((v:any)=>v!==null&&v!==undefined&&String(v).trim()!=='')).length;
