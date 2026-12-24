@@ -53,18 +53,56 @@ export default function App(){
  async function loadRows(){if(!supabase||!company)return;const{data,error}=await supabase.from('records').select('*').eq('company_id',company.company_id).order('created_at',{ascending:false}).limit(2000);if(error)setSyncMsg(error.message);else setRows(data as Rec[]||[])}
  async function loadBulkRows(){
   if(!supabase||!company)return;
+  const companyId=String(company.company_id||'');
+  if(!companyId)return;
   setBulkLoading(true);
+  setSyncMsg('Checking workbook data access…');
   try{
-   const bom:any[]=[];for(let from=0;;from+=1000){const{data,error}=await supabase.from('bom_lines').select('id,line_key,bom,part_number,product_name,product_group,product_classification,sub_product_group,product_type,unit,production_status,quantity,exchange_rate,production_line,approval_status,validation_status,validation_date,master_bom,blocking_status,price,currency,source_payload').eq('company_id',company.company_id).eq('is_active',true).order('line_key').range(from,from+999);if(error)throw new Error('BOM table: '+error.message);const page=data||[];bom.push(...page);if(page.length<1000)break;if(from>1000000)throw new Error('BOM table exceeded the safety paging limit');}
-   const usage:any[]=[];for(let from=0;;from+=1000){const{data,error}=await supabase.from('usage_lines').select('id,line_key,physical_date,production_order,item_number,bom_reference,quantity,fg,product_group,production_line,source_payload').eq('company_id',company.company_id).order('physical_date').range(from,from+999);if(error)throw new Error('Usage table: '+error.message);const page=data||[];usage.push(...page);if(page.length<1000)break;if(from>200000)throw new Error('Usage table exceeded the safety paging limit');}
+   const bomColumns='id,line_key,bom,part_number,product_name,product_group,product_classification,sub_product_group,product_type,unit,production_status,quantity,exchange_rate,production_line,approval_status,validation_status,validation_date,master_bom,blocking_status,price,currency,source_payload';
+   const usageColumns='id,line_key,physical_date,production_order,item_number,bom_reference,quantity,fg,product_group,production_line,source_payload';
+   const [{count:bomExpected,error:bomCountError},{count:usageExpected,error:usageCountError}]=await Promise.all([
+    supabase.from('bom_lines').select('id',{count:'exact',head:true}).eq('company_id',companyId).eq('is_active',true),
+    supabase.from('usage_lines').select('id',{count:'exact',head:true}).eq('company_id',companyId)
+   ]);
+   if(bomCountError)throw new Error('BOM count check failed: '+bomCountError.message+' ('+bomCountError.code+')');
+   if(usageCountError)throw new Error('Usage count check failed: '+usageCountError.message+' ('+usageCountError.code+')');
+   const fetchAllById=async(table:'bom_lines'|'usage_lines',columns:string,activeOnly:boolean,expected:number|null)=>{
+    const collected:any[]=[];
+    let lastId='';
+    const pageSize=500;
+    for(let pageNo=0;pageNo<2000;pageNo++){
+     let query=supabase.from(table).select(columns).eq('company_id',companyId);
+     if(activeOnly)query=query.eq('is_active',true);
+     if(lastId)query=query.gt('id',lastId);
+     const {data,error}=await query.order('id',{ascending:true}).limit(pageSize);
+     if(error)throw new Error(table+' page '+(pageNo+1)+' failed: '+error.message+' (code '+(error.code||'unknown')+')');
+     const page=data||[];
+     if(!page.length)break;
+     collected.push(...page);
+     lastId=String(page[page.length-1].id||'');
+     if(!lastId)throw new Error(table+' pagination stopped because the last row has no ID');
+     if(page.length<pageSize)break;
+     if(pageNo===1999)throw new Error(table+' exceeded the 1,000,000-row safety limit');
+    }
+    if(expected!==null&&collected.length!==expected)throw new Error(table+' returned '+collected.length.toLocaleString()+' rows but the database count is '+expected.toLocaleString()+'. Check API row limits or RLS.');
+    return collected;
+   };
+   const [bom,usage]=await Promise.all([
+    fetchAllById('bom_lines',bomColumns,true,bomExpected),
+    fetchAllById('usage_lines',usageColumns,false,usageExpected)
+   ]);
    bom.sort((a:any,b:any)=>Number(a.source_payload?._sourceRow||0)-Number(b.source_payload?._sourceRow||0));
    usage.sort((a:any,b:any)=>Number(a.source_payload?._sourceRow||0)-Number(b.source_payload?._sourceRow||0));
    const bomRec:Rec[]=bom.map((x:any)=>({id:x.id,module:'bom',title:String(x.bom||x.master_bom||x.part_number||''),status:x.approval_status||'New',record_date:String(x.validation_date||'2026-01-01').slice(0,10),value:Number(x.quantity)||0,notes:'',details:{...(x.source_payload||{}),BOM:x.bom,'Part number':x.part_number,'Product name':x.product_name,'Product group':x.product_group,'Product classification':x.product_classification,'Sub product group':x.sub_product_group,'Product type':x.product_type,Unit:x.unit,'Production status':x.production_status,Quantity:x.quantity,'Exchange rate':x.exchange_rate,'Production line':x.production_line,'Approval status':x.approval_status,'Validation status':x.validation_status,'Validation date':x.validation_date,'Master BOM':x.master_bom,'Blocking status':x.blocking_status,PRICE:x.price,Currency:x.currency,'Line key':x.line_key}}));
    const usageRec:Rec[]=usage.map((x:any)=>({id:x.id,module:'production',title:String(x.production_order||x.bom_reference||''),status:'Imported',record_date:String(x.physical_date||'').slice(0,10),value:Number(x.quantity)||0,notes:'',details:{...(x.source_payload||{}),'_physicalDateNormalized':x.physical_date,'Production order':x.production_order,'Item number':x.item_number,'Part number':x.item_number,'OE Nbr':x.bom_reference,BOM:x.bom_reference,Quantity:x.quantity,FG:x.fg,'Number of pieces':x.fg,'Product Group':x.product_group,'Production line':x.production_line}}));
-   setBulkBomRows(bomRec);setBulkUsageRows(usageRec);
-   setSyncMsg('Workbook data loaded · '+bomRec.length.toLocaleString()+' BOM lines · '+usageRec.length.toLocaleString()+' Usage rows.');
-  }catch(e:any){setSyncMsg('Bulk workbook data could not be loaded. Apply the latest schema.sql in Supabase SQL Editor, then reload. '+(e?.message||''));setBulkBomRows([]);setBulkUsageRows([])}
-  finally{setBulkLoading(false)}
+   setBulkBomRows(bomRec);
+   setBulkUsageRows(usageRec);
+   setSyncMsg('Workbook data loaded · '+bomRec.length.toLocaleString()+' / '+Number(bomExpected||0).toLocaleString()+' BOM lines · '+usageRec.length.toLocaleString()+' / '+Number(usageExpected||0).toLocaleString()+' Usage rows.');
+  }catch(e:any){
+   setBulkBomRows([]);
+   setBulkUsageRows([]);
+   setSyncMsg('Workbook data load failed: '+(e?.message||String(e))+' · Company '+companyId);
+  }finally{setBulkLoading(false)}
  }
  async function auth(signup:boolean){if(!supabase){setAuthMsg('Configure .env with Supabase URL and anon key first.');return;}setBusy(true);setAuthMsg('');const result=signup?await supabase.auth.signUp({email,password}):await supabase.auth.signInWithPassword({email,password});setBusy(false);setAuthMsg(result.error?.message|| (signup?t.signUpSuccess:'Signed in.'));if(!result.error&&!signup)setSession((await supabase.auth.getSession()).data.session)}
  async function createCompany(){if(!supabase||!session||!companyName.trim())return;setBusy(true);const{data,error}=await supabase.rpc('create_company',{company_name:companyName.trim()});setBusy(false);if(error)setSyncMsg(error.message);else{setSyncMsg('Company created.');await loadCompany(data)}}
