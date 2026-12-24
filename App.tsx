@@ -65,8 +65,16 @@ export default function App(){
     db.from('bom_lines').select('id',{count:'exact',head:true}).eq('company_id',companyId).eq('is_active',true),
     db.from('usage_lines').select('id',{count:'exact',head:true}).eq('company_id',companyId)
    ]);
-   if(bomCountError)throw new Error('BOM count check failed: '+bomCountError.message+' ('+bomCountError.code+')');
-   if(usageCountError)throw new Error('Usage count check failed: '+usageCountError.message+' ('+usageCountError.code+')');
+   const describeDbError=(err:any)=>{
+    if(!err)return 'Unknown database error';
+    if(typeof err==='string')return err;
+    const fields=['message','details','hint','code','status','statusCode','error'].map(k=>err?.[k]===undefined||err?.[k]===null?'':k+'='+String(err[k])).filter(Boolean);
+    if(fields.length)return fields.join(' | ');
+    try{const serialized=JSON.stringify(err);if(serialized&&serialized!=='{}')return serialized}catch{}
+    return String(err);
+   };
+   if(bomCountError)throw new Error('BOM count check failed: '+describeDbError(bomCountError));
+   if(usageCountError)throw new Error('Usage count check failed: '+describeDbError(usageCountError));
    const fetchAllById=async(table:'bom_lines'|'usage_lines',columns:string,activeOnly:boolean,expected:number|null)=>{
     const collected:any[]=[];
     let lastId='';
