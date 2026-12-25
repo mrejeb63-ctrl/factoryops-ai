@@ -794,7 +794,7 @@ function sourceCell(details:any,key:string){
  return '';
 }
 function Records({rows,edit,remove,t,module,canEdit=true,canDelete=true}:any){
- if(!rows.length)return <div className="empty"><Package size={28}/><p>{t.noRecords}</p></div>;
+ if(!rows.length&&module!=='bom')return <div className="empty"><Package size={28}/><p>{t.noRecords}</p></div>;
  const bomExcelColumns=['Production Site','Range','salesitemid','salesitemsearchname','BOM','parentbomid','parentActive','Production status','parentApproved','parentBlocked','ITEM','NAME','SUBPRODUCTGROUPID','BRE_EXCHANGERATE','BRE_FULLBOMQTY','bomlevel','SCRAPVAR','BRE_WRKCTRID','productionline','AXC_ParentBOMRecId','AXC_SpareAlternative','AXC_ITEMPRIORITY','FG Produced (2026)','Real Usage (2026)','Real Usage / FG','Accuracy Result (±5%)','Rate Update Status','Suggested New Rate (0–100 scale)','BOM Rate Review Comment'];
  const columns=module==='bom'?bomExcelColumns:Array.from(new Set(['Module','Title','Status','Date',...(defaults[module]||[]).filter((name:string)=>!['Module','Title','Status','Date','Value','Notes','Actions'].includes(name)),'Value','Notes',...(canEdit||canDelete?['Actions']:[])]));
  const cellValue=(r:Rec,key:string)=>{
