@@ -61,26 +61,25 @@ export default function App(){
   try{
    const bomColumns='id,line_key,bom,part_number,product_name,product_group,product_classification,sub_product_group,product_type,unit,production_status,quantity,exchange_rate,production_line,approval_status,validation_status,validation_date,master_bom,blocking_status,price,currency,source_payload';
    const usageColumns='id,line_key,physical_date,production_order,item_number,bom_reference,quantity,fg,product_group,production_line,source_payload';
+   // Keyset pagination uses the existing unique(company_id, line_key) index.
+   // Avoid exact-count scans and ordering by UUID, which can time out on large BOM tables.
    const fetchAllById=async(table:'bom_lines'|'usage_lines',columns:string)=>{
      const collected:any[]=[];
-     let lastId='';
-     let databaseCount:number|null=null;
-     const pageSize=500;
-     for(let pageNo=0;pageNo<2000;pageNo++){
-      let query=db.from(table).select(columns,pageNo===0?{count:'exact'}:undefined).eq('company_id',companyId);
-      if(lastId)query=query.gt('id',lastId);
-      const {data,error,count}=await (query as any).order('id',{ascending:true}).limit(pageSize);
-      if(pageNo===0&&typeof count==='number')databaseCount=count;
+     let lastKey='';
+     const pageSize=100;
+     for(let pageNo=0;pageNo<10000;pageNo++){
+      let query=db.from(table).select(columns).eq('company_id',companyId);
+      if(lastKey)query=query.gt('line_key',lastKey);
+      const {data,error}=await (query as any).order('line_key',{ascending:true}).limit(pageSize);
       if(error)throw new Error(table+' page '+(pageNo+1)+' failed: '+error.message+' (code '+(error.code||'unknown')+')');
       const page=data||[];
       if(!page.length)break;
       collected.push(...page);
-      lastId=String(page[page.length-1].id||'');
-      if(!lastId)throw new Error(table+' pagination stopped because the last row has no ID');
+      lastKey=String(page[page.length-1].line_key||'');
+      if(!lastKey)throw new Error(table+' pagination stopped because the last row has no line key');
       if(page.length<pageSize)break;
-      if(pageNo===1999)throw new Error(table+' exceeded the 1,000,000-row safety limit');
+      if(pageNo===9999)throw new Error(table+' exceeded the 1,000,000-row safety limit');
      }
-     if(databaseCount!==null&&collected.length!==databaseCount)throw new Error(table+' access check: API returned '+collected.length.toLocaleString()+' rows, but its visible database count is '+databaseCount.toLocaleString()+'. This indicates incomplete pagination or an access policy issue.');
      return collected;
     };
     const bom=await fetchAllById('bom_lines',bomColumns);
