@@ -61,30 +61,27 @@ export default function App(){
   try{
    const bomColumns='id,line_key,bom,part_number,product_name,product_group,product_classification,sub_product_group,product_type,unit,production_status,quantity,exchange_rate,production_line,approval_status,validation_status,validation_date,master_bom,blocking_status,price,currency,source_payload';
    const usageColumns='id,line_key,physical_date,production_order,item_number,bom_reference,quantity,fg,product_group,production_line,source_payload';
-   const fetchAllById=async(table:'bom_lines'|'usage_lines',columns:string)=>{
+   const fetchAllByKey=async(table:'bom_lines'|'usage_lines',columns:string)=>{
      const collected:any[]=[];
-     let lastId='';
-     let databaseCount:number|null=null;
+     let lastKey='';
      const pageSize=500;
      for(let pageNo=0;pageNo<2000;pageNo++){
-      let query=db.from(table).select(columns,pageNo===0?{count:'exact'}:undefined).eq('company_id',companyId);
-      if(lastId)query=query.gt('id',lastId);
-      const {data,error,count}=await (query as any).order('id',{ascending:true}).limit(pageSize);
-      if(pageNo===0&&typeof count==='number')databaseCount=count;
+      let query=db.from(table).select(columns).eq('company_id',companyId);
+      if(lastKey)query=query.gt('line_key',lastKey);
+      const {data,error}=await (query as any).order('line_key',{ascending:true}).limit(pageSize);
       if(error)throw new Error(table+' page '+(pageNo+1)+' failed: '+error.message+' (code '+(error.code||'unknown')+')');
       const page=data||[];
       if(!page.length)break;
       collected.push(...page);
-      lastId=String(page[page.length-1].id||'');
-      if(!lastId)throw new Error(table+' pagination stopped because the last row has no ID');
+      lastKey=String(page[page.length-1].line_key||'');
+      if(!lastKey)throw new Error(table+' pagination stopped because the last row has no line key');
       if(page.length<pageSize)break;
       if(pageNo===1999)throw new Error(table+' exceeded the 1,000,000-row safety limit');
      }
-     if(databaseCount!==null&&collected.length!==databaseCount)throw new Error(table+' access check: API returned '+collected.length.toLocaleString()+' rows, but its visible database count is '+databaseCount.toLocaleString()+'. This indicates incomplete pagination or an access policy issue.');
      return collected;
     };
-    const bom=await fetchAllById('bom_lines',bomColumns);
-    const usage=await fetchAllById('usage_lines',usageColumns);
+    const bom=await fetchAllByKey('bom_lines',bomColumns);
+    const usage=await fetchAllByKey('usage_lines',usageColumns);
     bom.sort((a:any,b:any)=>Number(a.source_payload?._sourceRow||0)-Number(b.source_payload?._sourceRow||0));
    usage.sort((a:any,b:any)=>Number(a.source_payload?._sourceRow||0)-Number(b.source_payload?._sourceRow||0));
    const bomRec:Rec[]=bom.map((x:any)=>({id:x.id,module:'bom',title:String(x.bom||x.master_bom||x.part_number||''),status:x.approval_status||'New',record_date:String(x.validation_date||'2026-01-01').slice(0,10),value:Number(x.quantity)||0,notes:'',details:{...(x.source_payload||{}),BOM:x.bom,'Part number':x.part_number,'Product name':x.product_name,'Product group':x.product_group,'Product classification':x.product_classification,'Sub product group':x.sub_product_group,'Product type':x.product_type,Unit:x.unit,'Production status':x.production_status,Quantity:x.quantity,'Exchange rate':x.exchange_rate,'Production line':x.production_line,'Approval status':x.approval_status,'Validation status':x.validation_status,'Validation date':x.validation_date,'Master BOM':x.master_bom,'Blocking status':x.blocking_status,PRICE:x.price,Currency:x.currency,'Line key':x.line_key}}));

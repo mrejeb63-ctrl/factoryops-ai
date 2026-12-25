@@ -43,13 +43,13 @@ export function calculateWorkbookAccuracy(
     const agg=usageAgg.get(key)||{issued:0,returned:0,month,bom,item,order,isCore:false};
     if(String(pick(d,['Cores / RM','Cores/RM'])).trim().toLowerCase()==='core')agg.isCore=true;
     const q=number(pick(d,['Quantity','Actual usage','Actual consumption']));
-    if(q<0)agg.issued+=Math.abs(q);else if(q>0)agg.returned+=q;
+    if(q<0)agg.issued+=Math.abs(q); // Positive receipts are excluded from consumption; they must not offset issued quantity.
     usageAgg.set(key,agg);
   }
   const monthlyFg=new Map<string,number>();
   for(const [key,fg] of orderFg){const p=key.split('|');const k=p[0]+'|'+p[1];monthlyFg.set(k,(monthlyFg.get(k)||0)+fg);}
   const actualByKey=new Map<string,number>();
-  for(const [key,a] of usageAgg)actualByKey.set(key,Math.max(0,a.issued-a.returned));
+  for(const [key,a] of usageAgg)actualByKey.set(key,a.issued);
   const entries:any[]=[];
   for(const [monthBom,fg] of monthlyFg){
     const [month,bomNorm]=monthBom.split('|');
@@ -75,17 +75,19 @@ export function calculateWorkbookAccuracy(
       else if(usageForLine?.isCore||subgroup.toLowerCase()==='core'||name.includes('core')||cores==='core'||cores==='yes'||cores==='true'||cores==='1') excludedReason='Excluded: core';
       const rateRaw=number(pick(d,['Exchange rate','BRE_EXCHANGERATE']));
       const rate=rateRaw/100;
+      const workCentre=String(pick(d,['Work centre','BRE_WRKCTRID'])).trim().toUpperCase();
+      const aaFullRateException=rate===1&&workCentre==='AA';
       const used=actualByKey.get(month+'|'+bomNorm+'|'+itemNorm)||0;
       const usedPerFg=fg>0?used/fg:0;
       const upper=rate===0?0.05:rate*1.05;
       const lower=rate===0?0:rate*0.95;
       const eligible=fgEligible&&!excludedReason;
-      const within=rate===1||usedPerFg<=upper+1e-9;
+      const within=aaFullRateException||usedPerFg<=upper+1e-9;
       const ok=eligible&&within;
       let status='';
       if(excludedReason)status=excludedReason;
       else if(!fgEligible)status='Not eligible (FG below required)';
-      else if(rate===1)status='OK - 100% rate (any usage)';
+      else if(aaFullRateException)status='OK - AA work centre at 100% rate (any usage)';
       else if(used===0)status='OK - no usage (usage below BOM)';
       else if(rate===0&&usedPerFg<=0.05)status='OK - usage on rate 0 within +5% (0.05/FG)';
       else if(usedPerFg<rate*0.95)status='OK - usage below BOM';
@@ -95,7 +97,7 @@ export function calculateWorkbookAccuracy(
       entries.push({
         id:monthBom+'|'+itemNorm,bom:String(pick(d,['Master BOM','rootBOMId','Root BOM ID','BOM','salesitemid'])||b.title||bomNorm),part:item,line:line==='Unassigned'?familyOf(pick(d,['Production line','productionline']),pick(d,['Product group','PRODUCTGROUPID'])):line,
         date:month+'-01',year:month.slice(0,4),monthNo:Number(month.slice(5,7)),month,pieces:fg,bomQty:number(pick(d,['Quantity','BRE_FULLBOMQTY'])),
-        exchange:rateRaw,rate,actual:used,issued:usageForLine?.issued||0,returned:usageForLine?.returned||0,
+        exchange:rateRaw,rate,actual:used,issued:usageForLine?.issued||0,returned:0,
         usedPerFg,estimated:rate*fg,variance:used-rate*fg,withinTolerance:within,eligible,fgEligible,excludedReason,upper,lower,ok,status,
         rateUpdateStatus:!Number.isFinite(rateRaw)||rateRaw<0?'REVIEW':(used===0||!fg||Math.abs(usedPerFg-rate)<=Math.max(0.05,rate*0.05)?'KEEP':usedPerFg>rate*1.05?'INCREASE':usedPerFg<rate*0.95?'DECREASE':'KEEP'),
         suggestedNewRate:fg>0?usedPerFg*100:rateRaw,
